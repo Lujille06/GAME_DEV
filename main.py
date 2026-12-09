@@ -1,0 +1,1877 @@
+"""
+BEAT THE BELL  -  a hand-inked 1930s-cartoon platformer made with 100% Python + tkinter.
+No image files, no game engine: every character is vector shapes with boiling ink outlines.
+
+Run:      python beat_the_bell.py
+Controls: LEFT/RIGHT or A/D = move | SPACE/UP/W = jump (hold = higher) | P = pause | ENTER = confirm
+          M = music on/off | N = sound effects on/off | D = difficulty (title) | LEFT/RIGHT = level select (title)
+          Mouse/touch: left quarter = left, next quarter = right, right half = run + jump
+Optional: pip install pygame  ->  lag-free audio, real volume control and gamepad support (works without it).
+Goal:     find your ID, then reach the classroom door before the bell rings!
+
+Sounds:   put your own .wav files in a "sounds" folder next to this script. They replace the built-in ones:
+            bark.wav, bark2.wav          -> level 1 dog barks
+            school1..4.wav               -> level 2 background loop (10.4 s chunks)
+            room1..4.wav                 -> level 3 background loop (10.4 s chunks)
+"""
+import tkinter as tk
+import math, random, time, os, sys, struct, wave, tempfile, shutil, subprocess, json, threading
+from types import SimpleNamespace as NS
+
+W, H, GY = 800, 480, 400            # window width/height, ground height
+FONT = "Courier New"
+
+# ---- tuning knobs
+DT = 1 / 60                                  # fixed physics step (seconds)
+SPEED, BOOST = 3.4, 1.45                     # run speed, coffee multiplier
+JUMP_V, AIR_JUMP_V = -12.8, -11.2            # jump / spring-shoes jump velocity
+GRAV, MAX_FALL, COYOTE = 0.62, 14, 0.1       # gravity, terminal velocity, coyote time (s)
+SHORT_HOP, STOMP_BOUNCE = -4.5, -9.5         # released-early jump cap, bounce after a stomp
+PUDDLE_COST, STOMP_SCORE = 3, 100            # seconds lost in a puddle, points per stomp
+DROP_COST = 2                                # seconds lost when something drops on you
+SFX_VOL, AMB_VOL = .35, .25                   # built-in (synthesised) sound effects / ambient sounds volume (0 to 1)
+                                             # your own .wav files in sounds/ are NOT affected: they always play at full volume
+MENU_MUSIC_VOL, PLAY_MUSIC_VOL, WIN_MUSIC_VOL = .3, .18, 1.0   # background music on menus / during levels / win screen
+DIFFS = [dict(name="EASY", lives=5, time=1.3, spd=.8),
+         dict(name="NORMAL", lives=3, time=1.0, spd=1.0),
+         dict(name="HARD", lives=2, time=.85, spd=1.25)]
+SAVE_FILE = os.path.join(os.path.expanduser("~"), ".beat_the_bell.json")
+SOUND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sounds")   # your own .wav files go here
+
+# ------------------------------------------------------------------ LEVELS
+def row(x, y, n, g=34):
+    return [(x + i * g, y) for i in range(n)]
+
+
+def arc(x, y, n, w=120, h=60):
+    return [(x + i * w / (n - 1), y - h * math.sin(math.pi * i / (n - 1))) for i in range(n)]
+
+
+LEVELS = [
+    dict(name="DAWN STREET", time=55, len=3000,
+         intro="The bell rings in {t} seconds!|Find your ID, then run to Room 101.",
+         ground=[(0, 800), (900, 1500), (1600, 2300), (2400, 3000)],
+         plats=[(300, 320, 110), (520, 260, 110), (1050, 320, 120), (1230, 260, 110), (1700, 320, 120),
+                (1900, 260, 110), (2520, 320, 120)],
+         en=[("dog", 600, 450, 780, None), ("dog", 1100, 1000, 1450, None), ("pigeon", 1750, 1650, 2000, 250),
+             ("dog", 1950, 1700, 2250, None), ("dog", 2650, 2450, 2900, None)],
+         pud=[(700, 50), (1380, 50), (2100, 50), (2700, 50)],
+         coins=row(320, 285, 3) + row(545, 225, 3) + arc(790, 360, 4) + row(1070, 285, 3) + row(1250, 225, 3)
+         + arc(1490, 360, 4) + row(1720, 285, 3) + row(1920, 225, 3) + arc(2290, 360, 4) + row(2540, 285, 3)
+         + row(150, 360, 4) + row(1525, 295, 2) + row(2325, 335, 2),
+         cups=[(560, 222)], id=(1260, 222), chk=[0, 900, 1600, 2400],
+         mov=[("h", 805, 330, 90, 90, 1.1), ("fall", 1510, 335, 80, 0, 0), ("v", 2310, 380, 80, 80, 1.0)],
+         pw=[(1300, 365, "umb"), (2000, 365, "dj")]),
+    dict(name="CAMPUS GROUNDS", time=60, len=3600,
+         intro="So many dogs on the way!|No ID, no entry. Find it first!",
+         ground=[(0, 700), (800, 1300), (1420, 2000), (2120, 2700), (2800, 3600)],
+         plats=[(250, 320, 110), (450, 260, 100), (900, 330, 100), (1050, 270, 100), (1500, 320, 110),
+                (1680, 260, 100), (1850, 320, 100), (2200, 320, 110), (2380, 260, 100), (2900, 320, 110),
+                (3100, 260, 110)],
+         en=[("dog", 500, 350, 680, None), ("dog", 1000, 820, 1280, None), ("pigeon", 1600, 1450, 1950, 250),
+             ("dog", 2300, 2150, 2680, None), ("pigeon", 2500, 2300, 2700, 230), ("dog", 3000, 2830, 3300, None),
+             ("dog", 3300, 3150, 3500, None)],
+         pud=[(420, 50), (1150, 50), (1900, 50), (2550, 50), (3400, 50)],
+         coins=row(260, 285, 3) + row(460, 225, 3) + arc(690, 360, 4, 130) + row(910, 295, 3) + row(1060, 235, 3)
+         + arc(1290, 360, 4, 140) + row(1510, 285, 3) + row(1690, 225, 3) + row(1860, 285, 3)
+         + arc(1990, 360, 4, 140) + row(2210, 285, 3) + row(2390, 225, 3) + arc(2690, 360, 4, 130)
+         + row(2910, 285, 3) + row(3110, 225, 3) + row(1315, 295, 2) + row(2715, 295, 2),
+         cups=[(470, 222), (2410, 222)], id=(1070, 232), chk=[0, 800, 1420, 2120, 2800],
+         mov=[("h", 705, 340, 90, 90, 1.2), ("fall", 1310, 335, 80, 0, 0), ("v", 2010, 380, 80, 90, 1.0),
+              ("fall", 2710, 335, 80, 0, 0)],
+         pw=[(1750, 365, "umb"), (2500, 365, "dj")]),
+    dict(name="HALLWAY RUSH", time=60, len=3800,
+         intro="Dodgeballs and paper planes!|Stomp the Principal 3 times!",
+         ground=[(0, 600), (720, 1250), (1370, 1800), (1930, 2450), (2570, 3100), (3220, 3800)],
+         plats=[(250, 320, 110), (420, 260, 100), (800, 330, 100), (950, 270, 100), (1450, 320, 110),
+                (1600, 260, 100), (2000, 320, 110), (2200, 260, 110), (2650, 320, 110), (2800, 260, 100),
+                (3300, 320, 110), (3480, 260, 100)],
+         en=[("ball", 450, 300, 580, None), ("ball", 900, 740, 1230, None), ("plane", 1000, 780, 1230, 240),
+             ("ball", 1550, 1390, 1780, None), ("plane", 1650, 1400, 1780, 230), ("ball", 2100, 1950, 2430, None),
+             ("plane", 2300, 1950, 2430, 230), ("ball", 2750, 2590, 3080, None), ("ball", 3300, 3240, 3500, None),
+             ("plane", 3400, 3240, 3780, 230), ("ball", 3650, 3500, 3780, None),
+             ("janitor", 1700, 1480, 1760, None), ("janitor", 2900, 2700, 3050, None),
+             ("principal", 3540, 3400, 3640, None)],
+         pud=[(350, 50), (1000, 50), (1500, 50), (2150, 50), (2900, 50), (3550, 50)],
+         coins=row(260, 285, 3) + row(430, 225, 3) + arc(610, 360, 4) + row(810, 295, 3) + row(960, 235, 3)
+         + arc(1260, 360, 4) + row(1460, 285, 3) + row(1610, 225, 3) + arc(1810, 360, 4) + row(2010, 285, 3)
+         + row(2210, 225, 3) + arc(2460, 360, 4) + row(2660, 285, 3) + row(2810, 225, 3) + arc(3110, 360, 4)
+         + row(3310, 285, 3) + row(3490, 225, 3) + row(1265, 295, 2) + row(2465, 295, 2),
+         cups=[(440, 222), (2230, 222)], id=(970, 232), chk=[0, 720, 1370, 1930, 2570, 3220],
+         mov=[("h", 610, 340, 90, 90, 1.3), ("fall", 1260, 335, 80, 0, 0), ("v", 1810, 380, 80, 90, 1.0),
+              ("fall", 2460, 335, 80, 0, 0), ("h", 3110, 340, 90, 90, 1.3)],
+         pw=[(1100, 365, "dj"), (3330, 365, "umb")]),
+]
+
+THEMES = [
+    dict(sky=["#df6f86", "#e98796", "#f2a09b", "#f7b9a4", "#fad2b0", "#fbe4c2"], void="#2e211b"),   # dawn pink
+    dict(sky=["#6aaed6", "#86c0e0", "#a9d3e4", "#cfe3e0", "#ecead2", "#f7ebc8"], void="#2e211b"),   # sunny
+    dict(sky=["#efdcb0", "#ecd8a6"], void="#2e211b"),                                               # corridor wall
+]
+STOMP = ["Sorry po! Excuse me!", "Boink! Not today!", "Stomped it, still on time!", "Move, I'm LATE!"]
+HURT = dict(dog="A stray dog chased you! -1 excuse", pigeon="Pigeon attack! -1 excuse",
+            ball="Dodgeball to the face! -1 excuse", plane="Paper plane! Who threw that?",
+            pit="You fell in a manhole!", time="THE BELL RANG! You're LATE!",
+            janitor="Mop attack! -1 excuse", principal="THE PRINCIPAL! -1 excuse")
+
+
+# ------------------------------------------------------------------ SOUND
+# All audio is synthesised in code (square/triangle waves) -> no sound files needed.
+# Any .wav in the sounds/ folder with a matching name replaces the synthesised one.
+# Music: quiet on title/intro, even quieter while playing a level, full volume on the win screen.
+SR = 22050
+
+
+def _osc(kind, ph):
+    f = ph % 1.0
+    if kind == "sq":
+        return 1.0 if f < .5 else -1.0
+    if kind == "tri":
+        return 4 * abs(f - .5) - 1
+    if kind == "noise":
+        return random.uniform(-1, 1)
+    return math.sin(2 * math.pi * f)
+
+
+def note(freq, dur, kind="sq", vol=.3, end=None):
+    n, ph, end = int(SR * dur), 0.0, (freq if end is None else end)
+    out = []
+    for i in range(n):
+        ph += (freq + (end - freq) * i / n) / SR
+        env = min(1.0, i / (SR * .004)) * (1 - i / n) ** .6
+        out.append(_osc(kind, ph) * vol * env if freq else 0.0)
+    return out
+
+
+def seq(*notes):
+    out = []
+    for n in notes:
+        out += note(*n)
+    return out
+
+
+def hz(m):
+    return 440 * 2 ** ((m - 69) / 12)
+
+
+def tune(lead, bass, step, k=1.0):         # lead (square) + bass (triangle) + light hi-hat; 0 = rest
+    out = []
+    for i, (l, b) in enumerate(zip(lead, bass)):
+        a = note(hz(l) if l else 0, step, "sq", .13 * k)
+        c = note(hz(b) if b else 0, step, "tri", .3 * k)
+        h = note(1, step * .25, "noise", .05 * k) if i % 2 else []
+        h = h + [0.0] * (len(a) - len(h))
+        out += [x + y + z for x, y, z in zip(a, c, h)]
+    return out
+
+
+def music_intro(k=1.0):                                 # "Morning March": bouncy F - Dm - Bb - C loop
+    lead = [69, 0, 72, 0, 77, 0, 72, 69,  74, 0, 77, 0, 81, 0, 77, 74,
+            70, 0, 74, 0, 77, 74, 70, 74,  72, 0, 76, 0, 79, 76, 72, 0]
+    bass = [41, 0, 48, 0, 41, 0, 48, 0,  38, 0, 45, 0, 38, 0, 45, 0,
+            46, 0, 53, 0, 46, 0, 53, 0,  48, 0, 55, 0, 48, 0, 55, 0]
+    return tune(lead, bass, .16, k)
+
+
+def music_win():                                   # triumphant fanfare-arpeggio in C - G - Am - F/G
+    lead = [72, 76, 79, 84, 79, 76, 79, 84,  71, 74, 79, 83, 79, 74, 79, 83,
+            69, 72, 76, 81, 76, 72, 76, 81,  77, 81, 84, 89, 79, 83, 86, 91]
+    bass = [48, 0, 55, 0, 48, 0, 55, 0,  43, 0, 50, 0, 43, 0, 50, 0,
+            45, 0, 52, 0, 45, 0, 52, 0,  41, 0, 48, 0, 43, 0, 50, 0]
+    return tune(lead, bass, .14)
+
+
+VOW = ((700, 1200), (500, 1800), (300, 2300), (500, 900), (350, 800))   # vowel formants
+
+
+def norm(x, vol):                                 # scale to a volume and fade the edges (no clicks)
+    m = max(abs(v) for v in x) or 1.0
+    y = [v / m * vol for v in x]
+    for k in range(min(300, len(y) // 2)):
+        g = k / 300
+        y[k] *= g
+        y[-1 - k] *= g
+    return y
+
+
+def voice(dur, f0, soft=False):                   # babble: syllables shaped by two vowel resonators
+    n, i, ph = int(SR * dur), 0, 0.0
+    out = [0.0] * n
+    while i < n:
+        syl = int(SR * random.uniform(.12, .26 if soft else .2))
+        gap = int(SR * random.uniform(.03, .12))
+        if random.random() < .15:
+            gap += int(SR * random.uniform(.25, .5))          # pause between phrases
+        pitch = f0 * random.uniform(.85, 1.25)
+        coef = [(2 * .97 * math.cos(2 * math.pi * fr / SR), -.97 * .97) for fr in random.choice(VOW)]
+        y = [[0.0, 0.0], [0.0, 0.0]]
+        for k in range(min(syl, n - i)):
+            ph += pitch / SR
+            x = ((ph % 1.0) * 2 - 1) * .1
+            v = 0.0
+            for j in range(2):
+                yn = x + coef[j][0] * y[j][0] + coef[j][1] * y[j][1]
+                y[j][1], y[j][0] = y[j][0], yn
+                v += yn
+            out[i + k] = v * math.sin(math.pi * k / syl)
+        i += syl + gap
+    return out
+
+
+def crowd(dur, f0s):                              # several people chatting at once
+    voices = [voice(dur, f) for f in f0s]
+    return norm([sum(v[i] for v in voices) for i in range(len(voices[0]))], .14)
+
+
+def teacher(dur, f0):                             # one voice, muffled like it's behind a classroom wall
+    y, out = 0.0, []
+    for v in voice(dur, f0, True):
+        y += .3 * (v - y)
+        out.append(y)
+    return norm(out, .1)
+
+
+def car(dur):                                     # vehicle passing by: rumble + doppler pitch drop
+    n, ph, y, out = int(SR * dur), 0.0, 0.0, []
+    for i in range(n):
+        t = i / n
+        ph += (95 - 45 * t) / SR
+        x = ((ph % 1.0) * 2 - 1) * .7 + random.uniform(-1, 1) * .5
+        y += .1 * (x - y)
+        out.append(y * math.sin(math.pi * t) ** 1.5)
+    return norm(out, .22)
+
+
+def crow():                                       # simple synthesised fallback if no rooster .wav is provided
+    return seq((500, .12, "sq", .12, 850), (0, .04, "sq", 0), (650, .18, "sq", .12, 1100),
+               (900, .4, "sq", .12, 450), (700, .15, "sq", .1, 500))
+
+
+SFX = dict(
+    jump=lambda: seq((300, .15, "sq", .25, 750)),
+    coin=lambda: seq((988, .07, "sq", .25), (1319, .2, "sq", .25)),
+    stomp=lambda: seq((260, .12, "sq", .3, 70)),
+    hurt=lambda: seq((420, .35, "sq", .3, 100)),
+    splash=lambda: seq((1, .25, "noise", .3)),
+    cup=lambda: seq(*[(f, .07, "sq", .25) for f in (523, 659, 784, 1047)]),
+    id=lambda: seq(*[(f, .09, "sq", .25) for f in (659, 784, 1047)]),
+    life=lambda: seq(*[(f, .07, "sq", .25) for f in (523, 659, 784, 1047, 1319)]),
+    nope=lambda: seq((200, .12, "sq", .3), (0, .05, "sq", 0), (160, .18, "sq", .3)),
+    tick=lambda: seq((1100, .05, "sq", .2)),
+    bell=lambda: seq((880, .45, "sin", .5), (660, .7, "sin", .5)),
+    start=lambda: seq(*[(f, .1, "sq", .25) for f in (392, 523, 659, 784)]),
+    clear=lambda: seq(*[(f, d, "sq", .25) for f, d in ((523, .1), (523, .1), (523, .1), (659, .25),
+                                                       (523, .1), (659, .1), (784, .45))]),
+    over=lambda: seq(*[(f, .28, "tri", .45) for f in (392, 330, 262, 196)]),
+    pow=lambda: seq(*[(f, .06, "sq", .25) for f in (392, 523, 659, 784, 1047)]),
+    pop=lambda: seq((700, .12, "sq", .25, 200)),
+    # ambient (kept quiet on purpose)
+    bark=lambda: seq((380, .09, "sq", .12, 200), (0, .08, "sq", 0), (340, .12, "sq", .12, 160)),
+    bark2=lambda: seq((300, .1, "sq", .12, 170), (0, .07, "sq", 0), (320, .09, "sq", .12, 180),
+                      (0, .07, "sq", 0), (280, .13, "sq", .12, 140)),
+    talk1=lambda: crowd(2.4, (110, 170, 230)),
+    talk2=lambda: crowd(2.0, (125, 190, 260)),
+    car=lambda: car(2.8),
+    horn=lambda: seq((420, .16, "sq", .1), (0, .07, "sq", 0), (420, .22, "sq", .1)),
+    teach1=lambda: teacher(3.0, 125),
+    teach2=lambda: teacher(2.6, 190),
+    rooster=crow, rooster2=crow, rooster3=crow,
+)
+
+
+ROOSTERS = ("rooster", "rooster2", "rooster3")
+BEDS = {1: ("school1", "school2", "school3", "school4"),      # level 2: school-yard background, chunks overlap 0.4 s
+        2: ("room1", "room2", "room3", "room4")}              # level 3: classroom / hallway background
+BED_STEP = 10.0                                               # seconds between chunk starts (chunks are 10.4 s long)
+SFX.update({n: (lambda: [0.0] * SR) for names in BEDS.values() for n in names})   # silent fallback if sounds/ is missing
+AMBIENT = ("bark", "bark2", "talk1", "talk2", "car", "horn", "teach1", "teach2") + ROOSTERS + tuple(n for names in BEDS.values() for n in names)
+TRACKS = ("music", "music_low", "win")
+
+
+class Sound:
+    """Audio backends, best first: pygame.mixer (optional: pip install pygame) -> Windows MCI -> afplay/paplay/aplay.
+    The sound files are synthesised on a background thread the first time (the loading screen shows progress)."""
+
+    def __init__(self):
+        self.ok, self.kind, self.pg, self.cmd, self.proc = False, "", None, None, None
+        self.music_on, self.sfx_on = True, True
+        self.track, self.vol, self.playing, self.last_sfx = None, 1.0, None, 0.0
+        self.amb_procs = []                               # external-player processes of ambient sounds (so they can be stopped)
+        self.names = list(SFX) + list(TRACKS)
+        self.done, self.total, self.state = 0, len(self.names), "building"
+        self.dir = os.path.join(tempfile.gettempdir(), "beat_the_bell_snd_v5")
+        try:
+            os.makedirs(self.dir, exist_ok=True)
+        except Exception:
+            pass
+        if all(os.path.exists(self.gen(n)) for n in self.names):
+            self.done, self.state = self.total, "built"
+        else:
+            threading.Thread(target=self._build, daemon=True).start()
+
+    def gen(self, n):                                     # where the built-in synthesised file lives
+        return os.path.join(self.dir, n + ".wav")
+
+    def path(self, n):                                    # what actually gets played: your file in sounds/ wins
+        mine = os.path.join(SOUND_DIR, n + ".wav")
+        return mine if os.path.exists(mine) else self.gen(n)
+
+    def vol_for(self, n):                                 # your own .wav = untouched (1.0); built-in sounds are lowered
+        if os.path.exists(os.path.join(SOUND_DIR, n + ".wav")):
+            return 1.0
+        return AMB_VOL if n in AMBIENT else SFX_VOL
+
+    def save(self, n, samples):
+        tmp = self.gen(n) + ".tmp"                       # write + rename so a half-written file is never used
+        with wave.open(tmp, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, x)) * 32000)) for x in samples))
+        os.replace(tmp, self.gen(n))
+
+    def _build(self):                                     # runs on a worker thread
+        try:
+            for name, fn in SFX.items():
+                self.save(name, fn())
+                self.done += 1
+            m = music_intro()
+            self.save("music", m)
+            self.save("music_low", [x * .35 for x in m])   # quiet copy for the fallback backends
+            self.save("win", music_win())
+            self.done += 3
+        except Exception:
+            pass
+        self.state = "built"
+
+    def poll(self):                                       # call from the main thread; True once audio is ready
+        if self.state == "built":
+            self._setup()
+            self.state = "ready"
+        return self.state == "ready"
+
+    def _setup(self):
+        try:                                              # 1) pygame.mixer: low latency, real volume control
+            os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+            os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
+            import pygame
+            pygame.mixer.pre_init(SR, -16, 1, 512)
+            pygame.mixer.init()
+            pygame.mixer.set_num_channels(24)
+            pygame.mixer.set_reserved(1)                  # channel 0 is kept for the music
+            self.mch = pygame.mixer.Channel(0)
+            self.clips = {n: pygame.mixer.Sound(self.path(n)) for n in list(SFX) + ["music", "win"]}
+            for n, c in self.clips.items():               # music/win are controlled by the music channel instead
+                if n not in ("music", "win"):
+                    c.set_volume(self.vol_for(n))
+            self.pg, self.kind, self.ok = pygame, "pg", True
+            return
+        except Exception:
+            self.pg = None
+        try:
+            if sys.platform.startswith("win"):            # 2) Windows: MCI for effects, winsound for music
+                import winsound, ctypes
+                self.ws, self.mci, self.kind = winsound, ctypes.windll.winmm.mciSendStringW, "win"
+                for n in SFX:
+                    self.mci('close sfx_%s' % n, None, 0, 0)
+                    self.mci('open "%s" type waveaudio alias sfx_%s' % (self.path(n), n), None, 0, 0)
+                    v = int(1000 * self.vol_for(n))
+                    self.mci('setaudio sfx_%s volume to %d' % (n, v), None, 0, 0)
+                self.ok = True
+            else:                                         # 3) macOS / Linux: external players (no volume control)
+                self.cmd = next(([c] + a for c, a in (("afplay", []), ("paplay", []), ("aplay", ["-q"]),
+                                                      ("play", ["-q"])) if shutil.which(c)), None)
+                self.kind, self.ok = "cmd", self.cmd is not None
+        except Exception:
+            self.ok = False
+
+    def busy(self):                                       # True right after a gameplay sfx (coin, jump...) was played
+        return time.perf_counter() - self.last_sfx < .7
+
+    def play(self, n):
+        if not (self.ok and self.sfx_on):
+            return
+        if n not in AMBIENT:
+            self.last_sfx = time.perf_counter()
+        try:
+            if self.kind == "pg":
+                self.clips[n].play()
+            elif self.kind == "win":
+                self.mci('play sfx_%s from 0' % n, None, 0, 0)
+            else:
+                pr = subprocess.Popen(self.cmd + [self.path(n)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if n in AMBIENT:
+                    self.amb_procs = [q for q in self.amb_procs if q.poll() is None] + [pr]
+        except Exception:
+            pass
+
+    def stop_ambient(self):                               # cut the background wavs / barks (level cleared, game over, new level)
+        if not self.ok:
+            return
+        try:
+            if self.kind == "pg":
+                for n in AMBIENT:
+                    self.clips[n].stop()
+            elif self.kind == "win":
+                for n in AMBIENT:
+                    self.mci('stop sfx_%s' % n, None, 0, 0)
+            else:
+                for q in self.amb_procs:
+                    if q.poll() is None:
+                        q.terminate()
+                self.amb_procs = []
+        except Exception:
+            pass
+
+    def music(self, track, vol=1.0):                      # track = "music" | "win" | None (silence)
+        self.track, self.vol = track, vol
+        self._music()
+
+    def _music(self):
+        if not self.ok:
+            return
+        want = self.track if self.music_on else None
+        if self.kind != "pg" and want == "music" and self.vol < .9:
+            want = "music_low"                            # no volume control here -> use the quiet file
+        try:
+            if self.kind == "pg":                         # volume changes never restart the tune
+                if want is None:
+                    self.mch.stop()
+                    self.playing = None
+                else:
+                    if self.playing != want:
+                        self.mch.play(self.clips[want], loops=-1)
+                        self.playing = want
+                    self.mch.set_volume(self.vol)
+                return
+            if want == self.playing:
+                return
+            self.playing = want
+            if self.kind == "win":
+                if want:
+                    self.ws.PlaySound(self.path(want), self.ws.SND_FILENAME | self.ws.SND_ASYNC | self.ws.SND_LOOP)
+                else:
+                    self.ws.PlaySound(None, self.ws.SND_PURGE)
+            else:
+                if self.proc and self.proc.poll() is None:
+                    self.proc.terminate()
+                self.proc = None
+                if want:
+                    self._start()
+        except Exception:
+            pass
+
+    def _start(self):
+        self.proc = subprocess.Popen(self.cmd + [self.path(self.playing)], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+
+    def tick(self):                                       # macOS/Linux: restart the music loop when the player exits
+        if self.ok and self.kind == "cmd" and self.playing and (self.proc is None or self.proc.poll() is not None):
+            try:
+                self._start()
+            except Exception:
+                pass
+
+    def toggle_music(self):
+        self.music_on = not self.music_on
+        self._music()
+
+    def toggle_sfx(self):
+        self.sfx_on = not self.sfx_on
+
+    def close(self):
+        self.music_on = False
+        self._music()
+        try:
+            if self.kind == "pg":
+                self.pg.mixer.quit()
+        except Exception:
+            pass
+
+
+class Pad:
+    """Optional gamepad (needs pygame, plug it in before starting). Returns the virtual keys currently held."""
+
+    def __init__(self, pg):
+        self.pg, self.js = pg, None
+        if pg:
+            try:
+                pg.display.init()                         # SDL needs the video subsystem to deliver joystick events
+                pg.joystick.init()
+                if pg.joystick.get_count():
+                    self.js = pg.joystick.Joystick(0)
+                    self.js.init()
+            except Exception:
+                self.js = None
+
+    def keys(self):
+        if not self.js:
+            return set()
+        try:
+            self.pg.event.pump()
+            j, k = self.js, set()
+            ax = j.get_axis(0)
+            hx = j.get_hat(0)[0] if j.get_numhats() else 0
+            if ax < -.5 or hx < 0:
+                k.add("left")
+            if ax > .5 or hx > 0:
+                k.add("right")
+            if j.get_button(0) or j.get_button(1):
+                k |= {"space", "return"}                  # A / B = jump and confirm
+            if j.get_numbuttons() > 7 and j.get_button(7):
+                k.add("p")                                # Start = pause
+            return k
+        except Exception:
+            self.js = None
+            return set()
+
+
+class Raster:
+    """Tiny software renderer: draws shapes into a PhotoImage once so a busy background tile
+    costs a single canvas item per frame instead of dozens."""
+
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.img = tk.PhotoImage(width=w, height=h)
+
+    def rect(self, x, y, w, h, c):
+        x0, y0, x1, y1 = max(0, int(x)), max(0, int(y)), min(self.w, int(x + w)), min(self.h, int(y + h))
+        if x1 > x0 and y1 > y0:
+            self.img.put(tone(c), to=(x0, y0, x1, y1))
+
+    def box(self, x, y, w, h, fill, edge):
+        self.rect(x, y, w, h, edge)
+        self.rect(x + 1, y + 1, w - 2, h - 2, fill)
+
+    def oval(self, x0, y0, x1, y1, c):
+        cx, cy, a, b = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
+        for y in range(int(y0), int(y1)):
+            d = (y + .5 - cy) / b
+            if abs(d) <= 1:
+                dx = a * math.sqrt(1 - d * d)
+                self.rect(cx - dx, y, 2 * dx, 1, c)
+
+    def line(self, x0, y0, x1, y1, c):
+        n = int(max(abs(x1 - x0), abs(y1 - y0))) or 1
+        for i in range(n + 1):
+            self.rect(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, 1, 1, c)
+
+
+# ------------------------------------------------------------------ HAND-DRAWN LOOK
+# 1930s cartoon style: thick ink outlines that "boil" (wobble at ~12 fps), rubber-hose limbs, white gloves,
+# watercolor skies, warm faded colours, plus film grain, dust and a vignette on top. All vector shapes, no image files.
+INK = "#17110d"
+TFONT = "Georgia"                                  # (unused now: all lettering uses the pixel font below)
+_tone_cache = {}
+
+
+def _hex(c):
+    c = c.lstrip("#")
+    return int(("".join(ch * 2 for ch in c)) if len(c) == 3 else c, 16)
+
+
+def tone(c):                                       # faded, warm, slightly desaturated "old cartoon" colour
+    if not isinstance(c, str) or not c.startswith("#"):
+        return c
+    if c not in _tone_cache:
+        try:
+            v = _hex(c)
+            r, g, b = v >> 16, (v >> 8) & 255, v & 255
+            lum = .3 * r + .59 * g + .11 * b
+            r, g, b = [lum + (x - lum) * .8 for x in (r, g, b)]
+            r, g, b = r * 1.05 + 9, g * 1.0 + 6, b * .9 + 3
+            _tone_cache[c] = "#%02x%02x%02x" % tuple(max(0, min(255, int(x))) for x in (r, g, b))
+        except Exception:
+            _tone_cache[c] = c
+    return _tone_cache[c]
+
+
+def mix(a, b, f):
+    A, B = _hex(a), _hex(b)
+    return "#%02x%02x%02x" % tuple(int(((A >> sh) & 255) * (1 - f) + ((B >> sh) & 255) * f) for sh in (16, 8, 0))
+
+
+class Cv(tk.Canvas):
+    """Canvas that can tone every colour it is given (used while the painted background is drawn)."""
+    tone_on = False
+
+    def _k(self, kw):
+        if self.tone_on:
+            for key in ("fill", "outline"):
+                if kw.get(key):
+                    kw[key] = tone(kw[key])
+        return kw
+
+    def create_rectangle(self, *a, **kw): return tk.Canvas.create_rectangle(self, *a, **self._k(kw))
+    def create_polygon(self, *a, **kw): return tk.Canvas.create_polygon(self, *a, **self._k(kw))
+    def create_oval(self, *a, **kw): return tk.Canvas.create_oval(self, *a, **self._k(kw))
+    def create_line(self, *a, **kw): return tk.Canvas.create_line(self, *a, **self._k(kw))
+    def create_arc(self, *a, **kw): return tk.Canvas.create_arc(self, *a, **self._k(kw))
+    def create_text(self, *a, **kw): return tk.Canvas.create_text(self, *a, **self._k(kw))
+
+
+# ---- pixel font (5x7 bitmap, drawn in code so no font file is needed)
+_G = """A 01110 10001 10001 11111 10001 10001 10001
+B 11110 10001 10001 11110 10001 10001 11110
+C 01110 10001 10000 10000 10000 10001 01110
+D 11110 10001 10001 10001 10001 10001 11110
+E 11111 10000 10000 11110 10000 10000 11111
+F 11111 10000 10000 11110 10000 10000 10000
+G 01110 10001 10000 10111 10001 10001 01111
+H 10001 10001 10001 11111 10001 10001 10001
+I 01110 00100 00100 00100 00100 00100 01110
+J 00111 00010 00010 00010 00010 10010 01100
+K 10001 10010 10100 11000 10100 10010 10001
+L 10000 10000 10000 10000 10000 10000 11111
+M 10001 11011 10101 10101 10001 10001 10001
+N 10001 11001 10101 10011 10001 10001 10001
+O 01110 10001 10001 10001 10001 10001 01110
+P 11110 10001 10001 11110 10000 10000 10000
+Q 01110 10001 10001 10001 10101 10010 01101
+R 11110 10001 10001 11110 10100 10010 10001
+S 01111 10000 10000 01110 00001 00001 11110
+T 11111 00100 00100 00100 00100 00100 00100
+U 10001 10001 10001 10001 10001 10001 01110
+V 10001 10001 10001 10001 10001 01010 00100
+W 10001 10001 10001 10101 10101 11011 10001
+X 10001 10001 01010 00100 01010 10001 10001
+Y 10001 10001 01010 00100 00100 00100 00100
+Z 11111 00001 00010 00100 01000 10000 11111
+0 01110 10001 10011 10101 11001 10001 01110
+1 00100 01100 00100 00100 00100 00100 01110
+2 01110 10001 00001 00010 00100 01000 11111
+3 11110 00001 00001 01110 00001 00001 11110
+4 00010 00110 01010 10010 11111 00010 00010
+5 11111 10000 11110 00001 00001 10001 01110
+6 00110 01000 10000 11110 10001 10001 01110
+7 11111 00001 00010 00100 01000 01000 01000
+8 01110 10001 10001 01110 10001 10001 01110
+9 01110 10001 10001 01111 00001 00010 01100
+. 00000 00000 00000 00000 00000 01100 01100
+, 00000 00000 00000 00000 01100 00100 01000
+! 00100 00100 00100 00100 00100 00000 00100
+? 01110 10001 00001 00010 00100 00000 00100
+' 00100 00100 01000 00000 00000 00000 00000
+" 01010 01010 00000 00000 00000 00000 00000
+: 00000 01100 01100 00000 01100 01100 00000
+- 00000 00000 00000 11111 00000 00000 00000
++ 00000 00100 00100 11111 00100 00100 00000
+/ 00001 00010 00010 00100 01000 01000 10000
+[ 01110 01000 01000 01000 01000 01000 01110
+] 01110 00010 00010 00010 00010 00010 01110
+( 00010 00100 01000 01000 01000 00100 00010
+) 01000 00100 00010 00010 00010 00100 01000
+% 11001 11010 00010 00100 01000 01011 10011
+< 00010 00100 01000 10000 01000 00100 00010
+> 01000 00100 00010 00001 00010 00100 01000"""
+PIX = {ln[0]: ln[2:].split() for ln in _G.splitlines()}
+
+
+class Art:
+    # ---- primitives
+    def wob(self, i, amp=1.0):                     # deterministic jitter that changes ~12x per second (line boil)
+        b = self.tick // 5 % 4
+        a = math.sin(i * 12.9898 + b * 78.233) * 43758.5453
+        c = math.sin(i * 39.346 + b * 11.135) * 24634.6345
+        return ((a - math.floor(a)) - .5) * 2 * amp, ((c - math.floor(c)) - .5) * 2 * amp
+
+    def poly(self, pts, fill, w=3, seed=0, amp=.9, smooth=False):
+        flat = []
+        for i, (x, y) in enumerate(pts):
+            dx, dy = self.wob(seed * 13 + i, amp)
+            flat += [x + dx, y + dy]
+        return self.cv.create_polygon(flat, fill=fill, outline=INK if w else "", width=w, smooth=smooth, joinstyle="round")
+
+    def rectp(self, x, y, w, h, fill, wd=3, seed=0, amp=.9):
+        return self.poly([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], fill, wd, seed, amp)
+
+    def blob(self, cx, cy, rx, ry, fill, seed=0, w=3, n=10, amp=.8, rot=0.0):
+        pts, cr, sr = [], math.cos(rot), math.sin(rot)
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            x, y = math.cos(a) * rx, math.sin(a) * ry
+            dx, dy = self.wob(seed * 31 + k, amp)
+            pts.append((cx + x * cr - y * sr + dx, cy + x * sr + y * cr + dy))
+        return self.cv.create_polygon([c for p in pts for c in p], smooth=True, fill=fill,
+                                      outline=INK if w else "", width=w, joinstyle="round")
+
+    def hose(self, pts, color, w=6, seed=0, amp=.7):   # rubber-hose limb: inked tube
+        flat = []
+        for i, (x, y) in enumerate(pts):
+            dx, dy = self.wob(seed * 17 + i, amp)
+            flat += [x + dx, y + dy]
+        self.cv.create_line(flat, width=w + 4, fill=INK, smooth=True, capstyle="round", joinstyle="round")
+        self.cv.create_line(flat, width=w, fill=color, smooth=True, capstyle="round", joinstyle="round")
+
+    def glove(self, x, y, r=4.5, seed=0):
+        self.blob(x, y, r, r * .92, "#fffdf4", seed, 2, 8, .4)
+
+    def eye(self, x, y, k, d, seed, angry=False):  # cartoon eye with a pupil and a little highlight
+        self.blob(x, y, 3.8 * k, 5 * k, "#fffdf4", seed, 2, 8, .3)
+        px, py = x + d * 1.3 * k, y + .8 * k
+        self.blob(px, py, 2.1 * k, 3 * k, INK, seed + 1, 0, 8, .2)
+        self.cv.create_oval(px - .2 * k, py - 1.8 * k, px + 1.2 * k, py - .4 * k, fill="#fffdf4", outline="")
+        if angry:
+            self.cv.create_line(x - 4.5 * k, y - 5.5 * k + 1.5 * k * d * -1, x + 4.5 * k, y - 5.5 * k + 1.5 * k * d,
+                                width=2.5, fill=INK, capstyle="round")
+
+    # ---- the student (also used big on the title screen)
+    def draw_student(self, ox, top, k=1.0, face=1, mode="idle", phase=0.0):
+        d, u = face, k
+        run = mode == "run"
+        s, c = (math.sin(phase), math.cos(phase)) if run else (0.0, 1.0)
+        bob = (-abs(s) * 2.2 if run else math.sin(self.tick / 16) * .9) * u
+        hy, by, hip = top + 12 * u + bob, top + 30 * u + bob, top + 37 * u + bob
+
+        def foot(side):
+            if mode == "air":
+                return ox + d * (7 if side > 0 else -3) * u, top + (39 if side > 0 else 42) * u
+            if run:
+                return ox + d * s * side * 9 * u, top + 43 * u - max(0.0, c * side) * 5 * u
+            return ox + side * 5 * u, top + 43 * u
+
+        def hand(side):
+            if mode == "air":
+                return ox + side * 12 * u, by - 11 * u
+            if run:
+                return ox - d * s * side * 9 * u + side * 2 * u, by + 5 * u - abs(c) * 2 * u
+            return ox + side * 11 * u, by + 8 * u
+
+        def limbs(side, last):
+            fx, fy = foot(side)
+            self.hose([(ox + side * 3 * u, hip), ((ox + fx) / 2 + d * 2 * u, (hip + fy) / 2), (fx, fy)], "#2f4fa8", 7 * u, 1)
+            self.blob(fx + d * 2 * u, fy, 6 * u, 3.4 * u, "#f4f1e6", 2, 2.5, 8, .4)
+            hx, hy2 = hand(side)
+            sh = (ox + side * 7 * u, by - 6 * u)
+            self.hose([sh, ((sh[0] + hx) / 2 + side * 2 * u, (sh[1] + hy2) / 2 + 2 * u), (hx, hy2)], "#6fb8f0", 5.5 * u, 3)
+            self.glove(hx, hy2, 4 * u, 4)
+        limbs(-1, False)                                                  # far arm + leg
+        self.blob(ox, by - 2 * u, 9.5 * u, 10.5 * u, "#6fb8f0", 5, 3)     # torso (shirt)
+        self.hose([(ox + d * 1 * u, by - 11 * u), (ox + d * 3 * u, by - 6 * u)], "#1c2a6b", 2, 6)   # lanyard
+        self.rectp(ox + d * 3 * u - 3.2 * u, by - 6 * u, 6.4 * u, 8.5 * u, "#eaf6ff", 2, 7, .3)     # ID card
+        self.cv.create_rectangle(ox + d * 3 * u - 1.8 * u, by - 4.2 * u, ox + d * 3 * u + 1.8 * u, by - 1.2 * u,
+                                 fill="#3a86d4", outline="")
+        limbs(1, True)                                                    # near arm + leg
+        self.blob(ox + d * u, hy, 11.5 * u, 10.5 * u, "#f6cda4", 8, 3)    # head
+        self.blob(ox - d * .5 * u, hy - 5.5 * u, 12 * u, 6.5 * u, "#1b1b2b", 9, 2.5)   # hair
+        self.eye(ox + d * 3.5 * u, hy + 1 * u, .75 * u, d, 10)
+        self.eye(ox + d * 8.8 * u, hy + 1.4 * u, .7 * u, d, 12)
+        self.cv.create_line(ox + d * 5 * u, hy + 7 * u, ox + d * 7 * u, hy + 8.2 * u, ox + d * 9.5 * u, hy + 6.5 * u,
+                            width=max(2, 2 * u), fill=INK, smooth=True, capstyle="round")
+
+    # ---- enemies (e.x/e.y = top-left of the hit box)
+    def draw_dog(self, ex, ey, d, ph, sd):
+        cx = ex + 21
+        X = lambda x: cx + d * x
+
+        def leg(x0, sw):
+            fx = x0 + math.sin(ph + sw) * 5
+            fy = ey + 26 - max(0.0, math.cos(ph + sw)) * 4
+            self.hose([(X(x0), ey + 17), (X((x0 + fx) / 2), ey + 22), (X(fx), fy)], "#b5753f", 5, sd)
+            self.blob(X(fx + 1), fy, 4.2, 2.6, "#f4efe0", sd + 3, 2, 8, .4)
+        leg(-11, 0)
+        leg(-6, math.pi)
+        self.hose([(X(-15), ey + 9), (X(-22), ey + 4 + math.sin(self.tick / 4) * 3), (X(-25), ey - 1)], "#b5753f", 4, sd + 9)
+        self.blob(X(0), ey + 13, 16, 8.5, "#c98a52", sd, 3)
+        leg(10, math.pi)
+        leg(15, 0)
+        self.blob(X(14), ey + 9, 9, 7.8, "#c98a52", sd + 1, 3)
+        self.blob(X(21.5), ey + 12, 5.6, 4.2, "#f2dcc0", sd + 2, 2.5, 8, .5)
+        self.blob(X(26), ey + 10.2, 2.4, 2, INK, sd + 5, 0, 8, .2)
+        self.blob(X(21), ey + 17, 2.6, 2.8, "#ef7f8e", sd + 6, 2, 8, .3)             # tongue
+        self.blob(X(9), ey + 6, 3.6, 7, "#7a4a24", sd + 4, 2.5, 8, .5, rot=.3 * d)    # floppy ear
+        self.eye(X(16.5), ey + 6.5, .7, d, sd + 7, True)
+
+    def draw_bird(self, ex, ey, d, sd):
+        cx, cy = ex + 17, ey + 11
+        X = lambda x: cx + d * x
+        fl = math.sin(self.tick * .5)
+        self.poly([(X(-9), cy - 1), (X(-21), cy - 5), (X(-20), cy + 4)], "#6a7287", 2.5, sd)
+        self.hose([(X(-1), cy + 6), (X(-2), cy + 11)], "#f2a93b", 2, sd + 1, .3)
+        self.blob(X(0), cy, 12, 7.5, "#b9c1d4", sd, 3)
+        self.blob(X(-3), cy - 2 - fl * 4, 8.5, 3.6 + abs(fl) * 4.4, "#8892a6", sd + 2, 2.5, 10, .5, rot=-.25 * d)
+        self.blob(X(10), cy - 4, 5.6, 5.4, "#b9c1d4", sd + 3, 3)
+        self.poly([(X(14.5), cy - 5.5), (X(21.5), cy - 3), (X(14.5), cy - 1)], "#ffd23f", 2.5, sd + 4, .3)
+        self.eye(X(11.5), cy - 5.3, .5, d, sd + 5, True)
+
+    def draw_ball(self, ex, ey, sd):
+        cx, cy, r = ex + 15, ey + 15, 15
+        self.blob(cx, cy, r, r, "#f08a2a", sd, 3, 12, .5)
+        a = ex / 14
+        for q in (0, math.pi / 2):
+            x1, y1 = math.cos(a + q) * (r - 1), math.sin(a + q) * (r - 1)
+            self.cv.create_line(cx - x1, cy - y1, cx + x1, cy + y1, width=2, fill=INK, capstyle="round")
+        self.blob(cx - 5, cy - 6, 3, 1.8, "#ffd9a6", sd + 1, 0, 8, 0, rot=-.6)
+
+    def draw_plane(self, ex, ey, d, sd):
+        cx = ex + 17
+        X = lambda x: cx + d * x
+        self.poly([(X(-17), ey + 9), (X(17), ey), (X(-5), ey + 18)], "#fffdf4", 2.5, sd, .6)
+        self.poly([(X(-5), ey + 18), (X(0), ey + 9), (X(17), ey)], "#cdd8ea", 2.5, sd + 1, .6)
+        self.cv.create_line(X(-17), ey + 9, X(0), ey + 9, width=1.5, fill=INK)
+
+    def draw_janitor(self, ex, ey, d, ph, sd):
+        cx = ex + 17
+        X = lambda x: cx + d * x
+        for side in (-1, 1):
+            fx = side * 5 + math.sin(ph + side) * 3
+            self.hose([(X(side * 5), ey + 40), (X(fx), ey + 52)], "#3a5a8c", 6, sd + side)
+            self.blob(X(fx + 1.5), ey + 52, 5, 2.8, "#2a2a2a", sd + 2 + side, 2, 8, .4)
+        self.hose([(X(24), ey + 8), (X(26), ey + 52)], "#8a5a2e", 3, sd + 9, .3)                # mop handle
+        self.blob(X(26), ey + 52, 8.5, 4, "#e4e0d0", sd + 8, 2.5, 8, .6)                       # mop head
+        self.blob(X(0), ey + 32, 14, 13, "#4c78b0", sd, 3)
+        self.rectp(X(-4) - 4, ey + 30, 8, 7, "#3d6396", 2, sd + 1, .3)
+        self.hose([(X(8), ey + 27), (X(15), ey + 33), (X(24), ey + 34)], "#4c78b0", 5, sd + 3)
+        self.glove(X(24), ey + 34, 4, sd + 4)
+        self.blob(X(1), ey + 14, 10.5, 10, "#f0c19a", sd + 5, 3)
+        self.blob(X(0), ey + 6, 11.5, 5, "#f2c14e", sd + 6, 2.5)
+        self.poly([(X(2), ey + 6), (X(15), ey + 7), (X(3), ey + 10)], "#e0ad35", 2, sd + 7, .3)
+        self.eye(X(5), ey + 14, .65, d, sd + 10, True)
+        self.cv.create_line(X(2), ey + 20, X(8), ey + 19, width=2, fill=INK, capstyle="round")
+
+    def draw_principal(self, ex, ey, d, ph, sd):
+        cx = ex + 20
+        X = lambda x: cx + d * x
+        for side in (-1, 1):
+            fx = side * 6 + math.sin(ph + side) * 4
+            self.hose([(X(side * 6), ey + 48), (X(fx), ey + 61)], "#25253a", 7, sd + side)
+            self.blob(X(fx + 2), ey + 61.5, 6, 3, "#111111", sd + 2 + side, 2, 8, .4)
+        self.hose([(X(13), ey + 28), (X(20), ey + 34), (X(25), ey + 28 + math.sin(self.tick / 5) * 5)], "#34344a", 6, sd + 3)
+        self.glove(X(25), ey + 28 + math.sin(self.tick / 5) * 5, 4.6, sd + 4)
+        self.blob(X(0), ey + 36, 15.5, 17.5, "#34344a", sd, 3)
+        self.poly([(X(-5), ey + 21), (X(5), ey + 21), (X(0), ey + 44)], "#fffdf4", 2, sd + 1, .3)
+        self.poly([(X(-2), ey + 23), (X(2), ey + 23), (X(3), ey + 40), (X(0), ey + 44), (X(-3), ey + 40)], "#e8505b", 2, sd + 2, .3)
+        self.hose([(X(-13), ey + 28), (X(-20), ey + 36), (X(-22), ey + 44)], "#34344a", 6, sd + 5)
+        self.glove(X(-22), ey + 44, 4.6, sd + 6)
+        self.blob(X(0), ey + 13, 13, 12, "#f0c19a", sd + 7, 3)
+        self.blob(X(-.5), ey + 4, 13.5, 5.8, "#bdbdc8", sd + 8, 2.5)
+        for gx in (3, 9.5):
+            self.blob(X(gx), ey + 13, 4.2, 4.6, "#fffdf4", sd + 9, 2.5, 8, .3)
+            self.blob(X(gx + 1.4), ey + 13.6, 1.8, 2.4, INK, sd + 10, 0, 8, .2)
+        self.cv.create_line(X(6.5), ey + 13, X(6.5), ey + 13, width=2, fill=INK)
+        self.cv.create_line(X(-1), ey + 8, X(13), ey + 11.5, width=3, fill=INK, capstyle="round")      # angry brow
+        self.blob(X(7), ey + 20.5, 4.5, 2.6, "#8a1f2a", sd + 11, 2, 8, .3)
+
+    # ---- items
+    def draw_coin(self, cx, cy, ph, r=11):
+        rx = max(2.5, r * abs(math.cos(ph)))
+        self.blob(cx, cy, rx, r, "#ffcf3f", 21, 2.5, 10, .5)
+        if rx > 5:
+            self.blob(cx, cy, rx * .6, r * .62, "#f2a93b", 22, 0, 8, .3)
+            self.cv.create_line(cx - rx * .25, cy - r * .35, cx - rx * .25, cy + r * .05, width=2, fill="#fff3b0", capstyle="round")
+
+    def draw_cup(self, x, y):
+        self.hose([(x + 9, y + 1), (x + 5, y - 5), (x + 10, y - 10)], "#e8e8f0", 2.5, 31, .6)
+        self.hose([(x + 16, y + 1), (x + 12, y - 5 + math.sin(self.tick / 6) * 2), (x + 17, y - 11)], "#e8e8f0", 2.5, 32, .6)
+        self.poly([(x + 2, y + 4), (x + 22, y + 4), (x + 18, y + 22), (x + 6, y + 22)], "#fffdf4", 3, 33, .5)
+        self.blob(x + 12, y + 5, 10, 3, "#6b3f20", 34, 2, 8, .3)
+        self.hose([(x + 21, y + 8), (x + 28, y + 11), (x + 20, y + 17)], "#fffdf4", 3, 35, .4)
+
+    def draw_idcard(self, x, y, k=1.0, tilt=-.15):
+        cx, cy = x + 12 * k, y + 13 * k
+        cr, sr = math.cos(tilt), math.sin(tilt)
+        P = lambda px, py: (cx + (px * cr - py * sr) * k, cy + (px * sr + py * cr) * k)
+        self.hose([P(-3, -16), P(-1, -9)], "#2a3f9a", 2.5 * k, 41, .3)
+        self.poly([P(-12, -9), P(12, -9), P(12, 12), P(-12, 12)], "#f4faff", 3, 42, .5)
+        self.poly([P(-9, -5), P(-1, -5), P(-1, 3), P(-9, 3)], "#3a86d4", 2, 43, .3)
+        for i in range(3):
+            self.cv.create_line(*P(2, -5 + i * 4.5), *P(9, -5 + i * 4.5), width=1.8, fill="#55627a")
+
+    def draw_heart(self, cx, cy, k=1.0):
+        pts = [(0, 8), (-9, -1), (-8, -8), (-2, -8), (0, -4), (2, -8), (8, -8), (9, -1)]
+        self.poly([(cx + x * k, cy + y * k) for x, y in pts], "#e8505b", 2.5, 51, .5, smooth=True)
+        self.blob(cx - 4.5 * k, cy - 4.5 * k, 1.8 * k, 1.2 * k, "#ffc4c8", 52, 0, 8, 0)
+
+    def draw_umbrella(self, cx, cy, r):
+        pts = [(cx + math.cos(math.pi + math.pi * i / 8) * r, cy + math.sin(math.pi + math.pi * i / 8) * r * .8) for i in range(9)]
+        self.hose([(cx, cy - 2), (cx, cy + r * .9), (cx - 3, cy + r * 1.05)], "#7a4a24", 2.5, 61, .3)
+        self.poly(pts, "#e8505b", 3, 62, .5, smooth=True)
+        for i in (-1, 1):
+            self.cv.create_line(cx, cy - r * .78, cx + i * r * .55, cy - r * .1, width=1.5, fill=INK)
+
+    def draw_power(self, ex, ey, kind):
+        if kind == "umb":
+            self.draw_umbrella(ex + 13, ey + 11, 13)
+        else:
+            self.blob(ex + 13, ey + 13, 13, 13, "#7be06f", 63, 3, 10, .5)
+            self.cv.create_text(ex + 13, ey + 13, text="2J", font=(FONT, 9, "bold"), fill=INK)
+
+    # ---- hand-drawn UI card and outlined type
+    def card(self, x, y, w, h):
+        self.rectp(x, y, w, h, "#2b1a14", 5, 71, 1.2)
+        self.cv.create_rectangle(x + 8, y + 8, x + w - 8, y + h - 8, outline="#e9c98a", width=2)
+
+    # ---- painted watercolor sky (pre-rendered once per level)
+    def build_sky(self, lv):
+        stops = THEMES[lv]["sky"]
+
+        def col(yy):
+            t = min(max(yy / GY, 0), 1) * (len(stops) - 1)
+            i = min(int(t), len(stops) - 2)
+            return mix(stops[i], stops[i + 1], t - i)
+        gw, gh = 400, 200
+        img = tk.PhotoImage(width=gw, height=gh)
+        for gy in range(gh):
+            img.put(col(gy * 2), to=(0, gy, gw, gy + 1))
+        rnd = random.Random(lv * 11 + 3)
+        for _ in range(16):                                  # soft brush-stroke smears
+            cx, cy = rnd.uniform(0, gw), rnd.uniform(0, gh)
+            rx, ry, f = rnd.uniform(40, 120), rnd.uniform(4, 14), rnd.choice((-.06, -.04, .05, .07))
+            for yy in range(max(0, int(cy - ry)), min(gh, int(cy + ry))):
+                hw = rx * math.sqrt(max(0, 1 - ((yy - cy) / ry) ** 2))
+                c = col(yy * 2)
+                img.put(mix(c, "#ffffff" if f > 0 else "#7a3040", abs(f)), to=(int(max(0, cx - hw)), yy, int(min(gw, cx + hw)), yy + 1))
+        return img.zoom(2, 2)
+
+    def sky(self, cam):
+        self.cv.create_image(0, 0, image=self.tile("sky%d" % self.level), anchor="nw")
+        self.R(0, GY, W, H - GY, THEMES[self.level]["void"])
+        self.cv.tone_on = True
+        (self.bg_street, self.bg_campus, self.bg_hall)[self.level](cam)
+        self.cv.tone_on = False
+
+    def cloud_layer(self, cam, par, spots, c1, c2):
+        o = cam * par
+        for cx, cy, sc in spots:
+            x = (cx - o) % (W + 320) - 160
+            for dx, dy, r in ((0, 8, 20), (26, -2, 26), (58, 4, 22), (84, 12, 16), (40, 14, 22)):
+                self.cv.create_oval(x + (dx - r) * sc, cy + (dy - r * .72) * sc, x + (dx + r) * sc, cy + (dy + r * .72) * sc,
+                                    fill=c1, outline="")
+            self.cv.create_oval(x + 8 * sc, cy + 14 * sc, x + 100 * sc, cy + 28 * sc, fill=c2, outline="")
+
+    def ridge(self, cam, par, base, col, seed, amp):                 # distant painted mesas / hills
+        o, step = cam * par, 70
+        pts, i0 = [], int(o // step) - 1
+        for i in range(i0, i0 + W // step + 4):
+            a = math.sin(i * 12.9898 + seed * 7.1) * 43758.5453
+            pts += [i * step - o, base - ((a - math.floor(a)) * amp)]
+        pts += [pts[-2], GY + 2, pts[0], GY + 2]
+        self.cv.create_polygon(pts, fill=col, outline="", smooth=False)
+
+    # ---- film look: grain, vignette, scratches
+    def build_film(self):
+        rnd = random.Random(5)
+        self.grain = []
+        for _ in range(3):                                           # 1-px film grain, three frames that flicker
+            im = tk.PhotoImage(width=W, height=H)
+            for _ in range(520):
+                im.put("#5b4630", (rnd.randrange(W), rnd.randrange(H)))
+            for _ in range(320):
+                im.put("#fff6e2", (rnd.randrange(W), rnd.randrange(H)))
+            self.grain.append(im)
+        v = tk.PhotoImage(width=400, height=240)
+        for y in range(240):
+            for x in range(400):
+                dd = math.hypot((x - 200) / 200, (y - 120) / 120)
+                p = max(0.0, (dd - .85) / .56) ** 1.6 * .16
+                if p > 0 and rnd.random() < p:
+                    v.put("#4a2f1c", (x, y))
+        self.vig = v.zoom(2, 2)
+
+    def draw_film(self):
+        if not hasattr(self, "vig"):
+            return
+        self.cv.create_image(0, 0, image=self.vig, anchor="nw")
+        self.cv.create_image(0, 0, image=self.grain[(self.tick // 3) % 3], anchor="nw")
+        if random.random() < .1:                                     # film scratch
+            x = random.randint(0, W)
+            self.cv.create_line(x, 0, x + random.randint(-4, 4), random.randint(150, H), fill="#f0e2c4", width=1)
+        if random.random() < .06:                                    # dust speck
+            x, y = random.randint(0, W), random.randint(0, H)
+            self.cv.create_oval(x, y, x + random.randint(2, 4), y + random.randint(2, 4), fill="#2d2016", outline="")
+
+
+# ------------------------------------------------------------------ GAME
+class Game(Art):
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("BEAT THE BELL")
+        self.root.resizable(False, False)
+        self.cv = Cv(self.root, width=W, height=H, highlightthickness=0, bg="#000")
+        self.cv.pack()
+        self.keys, self.pressed, self.rel = set(), set(), {}
+        self.vk, self.vk_pad = set(), set()               # virtual keys: mouse/touch and gamepad
+        self.root.bind("<KeyPress>", self.kd)
+        self.root.bind("<KeyRelease>", self.ku)
+        self.cv.bind("<ButtonPress-1>", self.mouse_down)
+        self.root.bind("<ButtonRelease-1>", self.mouse_up)
+        self.tiles = {}
+        self.tick = 0
+        self.build_film()
+        self.rng = random.Random(7)
+        self.stars = [(self.rng.randint(0, W), self.rng.randint(0, 230)) for _ in range(45)]
+        self.data = self.load_data()
+        self.diff = self.data.get("diff", 1) % len(DIFFS)
+        self.sel = 0                                      # level chosen on the title screen
+        self.state, self.tick, self.simt, self.score, self.lives, self.level = "loading", 0, 0, 0, 3, 0
+        self.last, self.acc = time.perf_counter(), 0.0
+        self.fade, self.fade_dir, self.fade_cb, self.shake = 0.0, 0, None, 0
+        self.snd, self.pad, self.mus, self.secs, self.ncoins = Sound(), None, None, 99, 0
+        self.newbest = False
+        self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.loop()
+
+    def quit(self):
+        self.write_data()
+        self.snd.close()
+        self.root.destroy()
+
+    # ---- save file (best score, unlocked levels, difficulty)
+    def load_data(self):
+        try:
+            with open(SAVE_FILE) as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+
+    def write_data(self):
+        self.data["diff"] = self.diff
+        try:
+            with open(SAVE_FILE, "w") as f:
+                json.dump(self.data, f)
+        except Exception:
+            pass
+
+    def finish(self):                                     # run ended (game over or win): update the best score
+        if self.score > self.data.get("best", 0):
+            self.data["best"], self.newbest = self.score, True
+        self.write_data()
+
+    # ---- input (keyboard, mouse/touch zones, gamepad)
+    def kd(self, e):
+        k = e.keysym.lower()
+        self.rel.pop(k, None)
+        if k not in self.keys:
+            self.pressed.add(k)
+        self.keys.add(k)
+
+    def ku(self, e):
+        k = e.keysym.lower()
+        self.rel[k] = 1
+        self.root.after(30, lambda: self.rel.pop(k, None) and self.keys.discard(k))
+
+    def mouse_down(self, e):                              # touch-friendly: left quarter = left, next = right, right half = run+jump
+        if self.state == "play":
+            self.vk = {"left"} if e.x < W * .25 else {"right"} if e.x < W * .5 else {"right", "space"}
+            if "space" in self.vk:
+                self.pressed.add("space")
+        else:
+            self.pressed.add("p" if self.state == "pause" else "return")
+
+    def mouse_up(self, e):
+        self.vk = set()
+
+    def poll_pad(self):
+        new = self.pad.keys() if self.pad else set()
+        self.pressed |= new - self.vk_pad
+        self.vk_pad = new
+
+    def held(self, *ks): return any(k in self.keys or k in self.vk or k in self.vk_pad for k in ks)
+    def tap(self, *ks): return any(k in self.pressed for k in ks)
+
+    # ---- level setup
+    def new_game(self, start=0):
+        self.score, self.ncoins, self.newbest = 0, 0, False
+        self.lives = DIFFS[self.diff]["lives"]
+        self.load(start)
+
+    def load(self, n):
+        L, D = LEVELS[n], DIFFS[self.diff]
+        self.L, self.level = L, n
+        self.t_total = L["time"] * D["time"]
+        self.ground = [(a, GY, b - a) for a, b in L["ground"]]
+        self.plats = list(L["plats"])
+        self.solid4 = [(x, y, w, None) for x, y, w in self.ground + self.plats]
+        dims = dict(dog=(42, 27), pigeon=(34, 20), ball=(30, 30), plane=(34, 18), janitor=(34, 54), principal=(40, 64))
+        speeds = dict(ball=2.2, dog=1.4, janitor=1.0, principal=1.6)
+        self.en = []
+        for k, x, lo, hi, y in L["en"]:
+            w, h = dims[k]
+            yy = GY - h if y is None else y
+            spd = speeds.get(k, 1.8) * D["spd"]
+            self.en.append(NS(k=k, x=x, y=yy, by=yy, w=w, h=h, lo=lo, hi=hi, vx=spd * random.choice((1, -1)),
+                              alive=True, hp=3 if k == "principal" else 1, flash=0, cd=random.randint(60, 150)))
+        self.dyn = [NS(kind=k, x=x, y=y, x0=x, y0=y, w=w, rng=r, spd=sp, dx=0, dy=0, d=1, st="idle", t=0, vy=0)
+                    for k, x, y, w, r, sp in L.get("mov", [])]          # moving / falling platforms
+        self.coins = [[x, y, True] for x, y in L["coins"]]
+        self.cups = [[x, y, True] for x, y in L["cups"]]
+        self.pw = [[x, y, kind, True] for x, y, kind in L.get("pw", [])]  # power-ups: umbrella / spring shoes
+        self.idc = [L["id"][0], L["id"][1], True]
+        self.has_id, self.door = False, L["len"] - 110
+        self.p = NS(x=40, y=GY - 46, w=26, h=46, vx=0, vy=0, face=1, ground=False, inv=0, inv2=0, coy=0,
+                    on=None, jumped=False)
+        self.chk, self.tl, self.boost, self.fx, self.amb = 0, self.t_total, 0, [], 90
+        self.snd.stop_ambient()                           # never carry the previous level's background into the next
+        self.bed_i, self.bed_at = 0, 0
+        self.roo_at = 150                                 # frame when the next rooster crows (level 1 only)
+        self.shield, self.dj_t, self.acc, self.simt = False, 0.0, 0.0, 0
+        self.drops = []                                   # things falling from pigeons / paper planes
+        self.toast, self.tt, self.cam, self.st, self.nocd = "", 0, 0, 0, 0
+        self.state = "intro"
+
+    def say(self, msg, t=2.2):
+        self.toast, self.tt = msg, t
+
+    def puff(self, x, y, col, n=7):
+        for _ in range(n):
+            self.fx.append([x, y, random.uniform(-3, 3), random.uniform(-5, -1), 25, col])
+
+    def hurt(self, why, reset_time=False):
+        self.lives -= 1
+        self.shake = 14
+        self.say(HURT[why], 2.6)
+        self.snd.play("bell" if why == "time" else "hurt")
+        if self.lives <= 0:
+            self.state = "over"
+            self.finish()
+            self.snd.stop_ambient()
+            self.snd.play("over")
+            return
+        p = self.p
+        if reset_time:
+            self.tl = self.t_total
+        self.shield, self.drops = False, []
+        p.x, p.y, p.vx, p.vy, p.inv, p.on = self.chk + 30, GY - 120, 0, 0, 100, None
+
+    def ambient(self):                                    # background sounds that change per level
+        self.amb -= 1
+        if self.amb > 0 or self.snd.busy():               # wait until coin/jump/etc. sounds finish, never overlap them
+            return
+        p, lv = self.p, self.level
+        if lv == 0 and self.simt >= self.roo_at:          # dawn street: a rooster crows now and then
+            self.snd.play(random.choice(ROOSTERS))
+            self.roo_at = self.simt + random.randint(1200, 1800)
+            self.amb = 200
+        elif lv == 0:                                     # stray dogs bark when you get close (bark.wav / bark2.wav)
+            d = [abs(e.x - p.x) for e in self.en if e.alive and e.k == "dog"]
+            if d and min(d) < 520:
+                self.snd.play(random.choice(("bark", "bark2")))
+                self.amb = random.randint(70, 150) if min(d) < 260 else random.randint(150, 280)
+            else:
+                self.amb = 30
+        # levels 2 and 3: background sound comes from bed() instead of random one-shots
+
+    def bed(self):                                        # looping background: plays overlapping chunks in turn
+        names = BEDS.get(self.level)
+        if names and self.simt >= self.bed_at:
+            self.snd.play(names[self.bed_i % len(names)])
+            self.bed_i += 1
+            self.bed_at = self.simt + int(BED_STEP * 60)
+
+    # ---- screen transitions (curtain wipe)
+    def go(self, fn):
+        if self.fade_dir <= 0:
+            self.fade_dir, self.fade_cb = 1, fn
+
+    def to_title(self):
+        self.state = "title"
+
+    def to_win(self):
+        self.finish()
+        self.state = "win"
+
+    def draw_fade(self):
+        if self.fade_dir:
+            self.fade = max(0.0, min(1.0, self.fade + self.fade_dir * .07))
+            if self.fade_dir > 0 and self.fade >= 1:
+                cb, self.fade_cb, self.fade_dir = self.fade_cb, None, -1
+                if cb:
+                    cb()
+            elif self.fade_dir < 0 and self.fade <= 0:
+                self.fade_dir = 0
+        if self.fade > 0:
+            w = W / 2 * self.fade
+            self.R(0, 0, w, H, "#000")
+            self.R(W - w, 0, w, H, "#000")
+
+    # ---- main loop
+    def loop(self):
+        now = time.perf_counter()
+        real = min(now - self.last, 0.1)
+        self.last = now
+        self.tick += 1
+        self.cv.delete("all")
+        self.poll_pad()
+        if self.fade_dir > 0:
+            self.pressed.clear()                          # ignore input while the screen is closing
+        st, steps = self.state, 0
+        if self.tap("m"):
+            self.snd.toggle_music()
+        if self.tap("n"):
+            self.snd.toggle_sfx()
+        self.pressed -= {"m", "n"}
+        mus = {"title": ("music", MENU_MUSIC_VOL), "intro": ("music", MENU_MUSIC_VOL),
+               "play": ("music", PLAY_MUSIC_VOL), "pause": ("music", PLAY_MUSIC_VOL),
+               "win": ("win", WIN_MUSIC_VOL)}.get(st, (None, 0))
+        if mus != self.mus:                               # quiet on menus, quieter in levels
+            self.mus = mus
+            self.snd.music(*mus)
+        self.snd.tick()
+        if st == "loading":
+            self.draw_loading()
+            if self.snd.poll():
+                self.pad = Pad(self.snd.pg)
+                self.state = "title"
+        elif st == "title":
+            self.draw_title()
+            top = min(self.data.get("unlocked", 0), len(LEVELS) - 1)
+            self.sel = min(self.sel, top)
+            if self.tap("d"):
+                self.diff = (self.diff + 1) % len(DIFFS)
+                self.write_data()
+            if self.tap("left"):
+                self.sel = max(0, self.sel - 1)
+            if self.tap("right"):
+                self.sel = min(top, self.sel + 1)
+            if self.tap("return"):
+                self.snd.play("start")
+                lv = self.sel
+                self.go(lambda: self.new_game(lv))
+        elif st == "intro":
+            self.st += 1
+            self.draw_world()
+            t = str(int(self.t_total))
+            self.panel([("LEVEL %d - %s" % (self.level + 1, self.L["name"]), 22, "#ffd23f")] +
+                       [(x.replace("{t}", t), 13, "#fff") for x in self.L["intro"].split("|")] +
+                       [("PRESS ENTER", 14, "#5aa9ff")])
+            if self.tap("return") or self.st > 200:
+                self.state = "play"
+        elif st == "play":
+            if self.tap("p"):
+                self.state = "pause"
+            else:
+                self.acc += real                          # fixed 60 Hz physics, however fast the machine renders
+                while self.acc >= DT and steps < 5 and self.state == "play":
+                    self.update()
+                    self.pressed.clear()
+                    self.acc -= DT
+                    steps += 1
+                if steps >= 5:
+                    self.acc = 0.0
+            self.pressed.discard("p")
+            self.draw_world()
+        elif st == "pause":
+            self.acc = 0.0
+            self.draw_world()
+            self.panel([("PAUSED", 28, "#ffd23f"), ("Press P to continue", 14, "#fff")])
+            if self.tap("p"):
+                self.state = "play"
+        elif st == "clear":
+            self.draw_world()
+            self.panel([("YOU MADE IT IN TIME!", 22, "#7be06f"), ("Time bonus: +%d" % self.bonus, 14, "#fff"),
+                        ("Teacher: \"Okay, sit down.\"", 13, "#fff"), ("PRESS ENTER", 14, "#5aa9ff")])
+            if self.tap("return"):
+                nxt = self.level + 1
+                self.go((lambda: self.load(nxt)) if nxt < len(LEVELS) else self.to_win)
+        elif st == "over":
+            self.draw_world()
+            lines = [("LATE SLIP ISSUED!", 26, "#e8505b"), ("Teacher: \"Detention. Again.\"", 13, "#fff"),
+                     ("Score: %d" % self.score, 14, "#ffd23f")]
+            if self.newbest:
+                lines.append(("NEW BEST SCORE!", 14, "#7be06f"))
+            self.panel(lines + [("PRESS ENTER", 14, "#5aa9ff")])
+            if self.tap("return"):
+                self.go(self.to_title)
+        elif st == "win":
+            self.draw_title(True)
+            rank = "STUDENT OF THE MONTH" if self.score > 4500 else "ALWAYS ON TIME" if self.score > 3000 else "JUST IN TIME"
+            lines = [("YOU BEAT THE BELL!", 26, "#7be06f"), ("Final score: %d" % self.score, 16, "#ffd23f"),
+                     ("Rank: " + rank, 14, "#fff")]
+            if self.newbest:
+                lines.append(("NEW BEST SCORE!", 14, "#ffd23f"))
+            self.panel(lines + [("PRESS ENTER", 14, "#5aa9ff")])
+            if self.tap("return"):
+                self.go(self.to_title)
+        self.draw_film()
+        self.draw_fade()
+        if not (st == "play" and steps == 0):             # keep a jump tap alive if no physics step ran this frame
+            self.pressed.clear()
+        self.root.after(16, self.loop)
+
+    # ---- moving / falling platforms
+    def step_dyn(self):
+        for m in self.dyn:
+            m.dx = m.dy = 0
+            if m.kind == "h":
+                nx = m.x + m.spd * m.d
+                if nx > m.x0 + m.rng:
+                    nx, m.d = m.x0 + m.rng, -1
+                elif nx < m.x0:
+                    nx, m.d = m.x0, 1
+                m.dx, m.x = nx - m.x, nx
+            elif m.kind == "v":
+                ny = m.y - m.spd * m.d
+                if ny < m.y0 - m.rng:
+                    ny, m.d = m.y0 - m.rng, -1
+                elif ny > m.y0:
+                    ny, m.d = m.y0, 1
+                m.dy, m.y = ny - m.y, ny
+            elif m.st == "shake":                         # falling platform: shakes, drops, comes back later
+                m.t -= 1
+                if m.t <= 0:
+                    m.st, m.vy = "fall", 0
+            elif m.st == "fall":
+                m.vy = min(m.vy + .5, 12)
+                m.y += m.vy
+                if m.y > H + 40:
+                    m.st, m.t = "gone", 180
+            elif m.st == "gone":
+                m.t -= 1
+                if m.t <= 0:
+                    m.st, m.y = "idle", m.y0
+
+    # ---- gameplay update (always one fixed 1/60 s step)
+    def update(self):
+        p, L = self.p, self.L
+        self.simt += 1
+        self.tl -= DT
+        self.boost = max(0, self.boost - DT)
+        self.dj_t = max(0, self.dj_t - DT)
+        self.tt = max(0, self.tt - DT)
+        p.inv, p.inv2, self.nocd = max(0, p.inv - 1), max(0, p.inv2 - 1), max(0, self.nocd - 1)
+        self.step_dyn()
+        ax = int(self.held("right", "d")) - int(self.held("left", "a"))
+        p.vx = ax * SPEED * (BOOST if self.boost > 0 else 1)
+        if ax:
+            p.face = ax
+        if self.tap("space", "up", "w"):
+            if p.ground or p.coy > 0:
+                p.vy, p.coy = JUMP_V, 0
+                self.snd.play("jump")
+            elif self.dj_t > 0 and not p.jumped:          # spring shoes: one extra jump in the air
+                p.vy, p.jumped = AIR_JUMP_V, True
+                self.puff(p.x + 13, p.y + p.h, "#bfe6ff", 6)
+                self.snd.play("jump")
+        if not self.held("space", "up", "w") and p.vy < SHORT_HOP:
+            p.vy = SHORT_HOP                              # short hop when jump released early
+        p.vy = min(p.vy + GRAV, MAX_FALL)
+        if p.on and p.on.st in ("idle", "shake"):         # ride the platform we were standing on
+            p.x += p.on.dx
+            p.y += p.on.dy
+        p.x = max(0, min(L["len"] - p.w, p.x + p.vx))
+        old = p.y + p.h
+        p.y += p.vy
+        p.ground, p.on = False, None
+        if p.vy >= 0:                                     # one-way platforms
+            for x, y, w, m in self.solid4 + [(m.x, m.y, m.w, m) for m in self.dyn if m.st in ("idle", "shake")]:
+                if p.x + p.w > x + 4 and p.x < x + w - 4 and old <= y + 2 and p.y + p.h >= y:
+                    p.y, p.vy, p.ground, p.on = y - p.h, 0, True, m
+                    if m and m.kind == "fall" and m.st == "idle":
+                        m.st, m.t = "shake", 30
+                    break
+        if p.ground:
+            p.jumped = False
+        p.coy = COYOTE if p.ground else p.coy - DT
+        if p.ground:
+            for c in L["chk"]:
+                if c <= p.x and c > self.chk:
+                    self.chk = c
+        if p.y > H + 60:
+            self.hurt("pit")
+            return
+        for e in self.en:                                 # enemies
+            if not e.alive:
+                continue
+            e.flash = max(0, e.flash - 1)
+            e.x += e.vx
+            if e.x < e.lo:
+                e.x, e.vx = e.lo, abs(e.vx)
+            if e.x > e.hi:
+                e.x, e.vx = e.hi, -abs(e.vx)
+            if e.k in ("pigeon", "plane"):
+                e.y = e.by + math.sin(self.simt / 18 + e.x / 60) * 28
+            if e.flash > 0:
+                continue                                  # stunned bosses can't be hit or hurt you
+            if p.x < e.x + e.w and p.x + p.w > e.x and p.y < e.y + e.h and p.y + p.h > e.y:
+                if p.vy > 0 and p.y + p.h - p.vy <= e.y + 12:
+                    e.hp -= 1
+                    p.vy = STOMP_BOUNCE
+                    self.puff(e.x + e.w / 2, e.y, "#ffffff")
+                    self.snd.play("stomp")
+                    if e.hp > 0:                          # boss survives: stun + faster
+                        e.flash = 45
+                        e.vx = math.copysign(abs(e.vx) + .5, e.vx)
+                        self.score += 100
+                        self.say("OW! %d more stomp%s!" % (e.hp, "" if e.hp == 1 else "s"), 1.6)
+                    else:
+                        e.alive = False
+                        if e.k == "principal":
+                            self.score += 500
+                            self.snd.play("life")
+                            self.say("Principal: \"Fine... go in.\"", 2.4)
+                        else:
+                            self.score += STOMP_SCORE
+                            self.say(random.choice(STOMP), 1.4)
+                elif p.inv <= 0:
+                    if self.shield:
+                        self.shield, p.inv = False, 60
+                        self.puff(p.x + 13, p.y + 10, "#e8505b", 10)
+                        self.snd.play("pop")
+                        self.say("Umbrella saved you!", 1.6)
+                    else:
+                        self.hurt(e.k)
+                        return
+        for e in self.en:                                 # pigeons and paper planes drop things on you
+            if e.alive and e.k in ("pigeon", "plane"):
+                e.cd -= 1
+                if e.cd <= 0:
+                    e.cd = random.randint(110, 200)
+                    if abs(e.x + e.w / 2 - p.x - 13) < 260:
+                        self.drops.append([e.x + e.w / 2, e.y + e.h, 0.0, e.k])
+        for d in self.drops:
+            d[2] = min(d[2] + .25, 6)
+            d[1] += d[2]
+            if abs(d[0] - p.x - 13) < 15 and p.y - 4 < d[1] < p.y + 30:
+                d[1] = H + 99                             # used up
+                self.puff(d[0], p.y, "#ffffff", 5)
+                if self.shield:
+                    self.snd.play("pop")
+                    self.say("Umbrella blocked it!", 1.4)
+                else:
+                    self.tl -= DROP_COST
+                    self.snd.play("splash")
+                    self.say("SPLAT! %s... -2 sec" % ("Pigeon poop" if d[3] == "pigeon" else "Spit wad"), 1.6)
+        self.drops = [d for d in self.drops if d[1] < GY + 6]
+        for x, w in L["pud"]:                             # puddles cost time (umbrella = dry socks)
+            if p.inv2 <= 0 and p.x + p.w > x and p.x < x + w and p.y + p.h >= GY - 6:
+                p.vy, p.inv2 = -6, 40
+                self.puff(p.x + 12, GY - 6, "#4aa8ff")
+                self.snd.play("splash")
+                if self.shield:
+                    self.say("Umbrella! Socks stay dry!", 1.6)
+                else:
+                    self.tl -= PUDDLE_COST
+                    self.say("SPLASH! Wet socks... -3 sec", 1.6)
+        for c in self.coins:
+            if c[2] and abs(c[0] + 12 - p.x - 13) < 24 and abs(c[1] + 12 - p.y - 23) < 34:
+                c[2] = False
+                self.score += 10
+                self.ncoins += 1
+                self.puff(c[0] + 12, c[1] + 12, "#ffd23f", 4)
+                self.snd.play("coin")
+                if self.ncoins % 25 == 0 and self.lives < 5:     # 25 pesos = baon refill = +1 excuse
+                    self.lives += 1
+                    self.snd.play("life")
+                    self.say("25 pesos! Baon refill: +1 excuse!", 2.2)
+        for c in self.cups:
+            if c[2] and abs(c[0] + 12 - p.x - 13) < 24 and abs(c[1] + 12 - p.y - 23) < 34:
+                c[2], self.boost = False, 6
+                self.tl += 5
+                self.score += 50
+                self.snd.play("cup")
+                self.say("KAPE! +5 sec and super speed!", 2)
+        for c in self.pw:
+            if c[3] and abs(c[0] + 12 - p.x - 13) < 24 and abs(c[1] + 12 - p.y - 23) < 34:
+                c[3] = False
+                self.score += 50
+                self.snd.play("pow")
+                if c[2] == "umb":
+                    self.shield = True
+                    self.say("UMBRELLA! Blocks 1 hit, puddles, drops", 2.2)
+                else:
+                    self.dj_t = 15.0
+                    self.say("SPRING SHOES! Double jump for 15 sec", 2.2)
+        i = self.idc
+        if i[2] and abs(i[0] + 12 - p.x - 13) < 26 and abs(i[1] + 12 - p.y - 23) < 36:
+            i[2], self.has_id = False, True
+            self.score += 100
+            self.snd.play("id")
+            self.say("Found your ID! Now go go go!", 2)
+        if p.x + p.w > self.door + 10:                    # classroom door
+            boss = any(e.alive and e.k == "principal" for e in self.en)
+            if self.has_id and not boss:
+                self.bonus = int(max(0, self.tl) * 10)
+                self.score += self.bonus + 200
+                self.data["unlocked"] = max(self.data.get("unlocked", 0), min(self.level + 1, len(LEVELS) - 1))
+                self.write_data()
+                self.state = "clear"
+                self.snd.stop_ambient()
+                self.snd.play("clear")
+                return
+            p.x = self.door - p.w - 6
+            if self.nocd == 0:
+                self.snd.play("nope")
+                self.say("THE PRINCIPAL BLOCKS THE DOOR! Stomp him!" if self.has_id and boss
+                         else "NO ID, NO ENTRY! Find your ID!", 2.2)
+                self.nocd = 90
+        self.bed()
+        self.ambient()
+        sec = math.ceil(self.tl)
+        if sec != self.secs and 0 < sec <= 10:            # countdown ticks in the last 10 seconds
+            self.snd.play("tick")
+        self.secs = sec
+        if self.tl <= 0:
+            self.hurt("time", True)
+        for f in self.fx:
+            f[0] += f[2]; f[1] += f[3]; f[3] += 0.3; f[4] -= 1
+        self.fx = [f for f in self.fx if f[4] > 0]
+        self.cam = max(0, min(L["len"] - W, p.x - 300))
+
+    # ---- drawing helpers
+    def R(self, x, y, w, h, c, o=""):
+        self.cv.create_rectangle(x, y, x + w, y + h, fill=c, outline=o)
+
+    # ---- pixel-font lettering (cached images: one canvas item per string)
+    ptx, ptx_old = {}, {}
+
+    def pixel_text(self, t, size, col):
+        key = (t, size, col)
+        img = self.ptx.get(key)
+        if img is None:
+            img = self.ptx_old.get(key) or self.make_pixel_text(t, size, col)
+            if len(self.ptx) > 500:                       # keep the cache small
+                self.ptx_old, self.ptx = self.ptx, {}
+            self.ptx[key] = img
+        return img
+
+    def make_pixel_text(self, t, size, col):
+        s = max(2, round(size / 8))                       # block size in screen pixels
+        cells, x0 = set(), 0
+        for ch in t.upper():
+            for r, bits in enumerate(PIX.get(ch, [])):
+                for c, b in enumerate(bits):
+                    if b == "1":
+                        cells.add((x0 + c, r))
+            x0 += 6
+        dark = {(cx + dx, cy + dy) for cx, cy in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1, 2)} - cells
+        hi, lo = mix(col, "#ffffff", .3), mix(col, "#000000", .38)
+        bands = (hi, mix(hi, lo, .5), lo)                 # 3 gradient bands like the reference font
+        img = tk.PhotoImage(width=(x0 + 2) * s, height=10 * s)
+        for cx, cy in dark:
+            img.put("#2a0f14", to=((cx + 1) * s, (cy + 1) * s, (cx + 2) * s, (cy + 2) * s))
+        for cx, cy in cells:
+            img.put(bands[0 if cy < 2 else 1 if cy < 5 else 2], to=((cx + 1) * s, (cy + 1) * s, (cx + 2) * s, (cy + 2) * s))
+        return img
+
+    def T(self, x, y, t, size=14, col="#fff", anchor="nw"):          # pixel-font lettering
+        self.cv.create_image(x, y, image=self.pixel_text(str(t), size, col), anchor=anchor)
+
+    def panel(self, lines):
+        self.card(150, 110, 500, 250)
+        y = 135
+        for t, size, col in lines:
+            self.T(400, y, t, size, col, "n")
+            y += size + 22
+
+    def store(self, hx):
+        g = GY
+        self.R(hx, g - 130, 205, 130, "#1b5f68")                       # teal ground floor
+        self.R(hx + 25, g - 250, 130, 122, "#6b6320")                  # olive upper floor
+        self.cv.create_polygon(hx + 10, g - 246, hx + 40, g - 282, hx + 178, g - 246, hx + 150, g - 232, fill="#3a3028")
+        self.R(hx + 40, g - 222, 30, 38, "#2b1d10")                    # glowing window
+        self.R(hx + 44, g - 218, 22, 30, "#f2b84b")
+        self.R(hx + 54, g - 218, 2, 30, "#2b1d10")
+        self.R(hx + 90, g - 190, 24, 40, "#3a2a1c")
+        self.R(hx + 212, g - 232, 3, 105, "#222")                      # clothesline
+        self.cv.create_line(hx + 150, g - 205, hx + 213, g - 230, fill="#222")
+        for k, c in enumerate(("#d9733a", "#8d86b8", "#cc3a3a")):
+            self.R(hx + 162 + k * 16, g - 212 - k * 3, 10, 16, c)
+        self.R(hx + 8, g - 108, 124, 108, "#35bdb8")                   # lit shop front
+        self.R(hx + 70, g - 88, 52, 38, "#e8c35a", "#2a2a2a")
+        self.R(hx + 8, g - 40, 124, 7, "#c98a3b")
+        self.cv.create_polygon(hx - 8, g - 92, hx + 135, g - 128, hx + 135, g - 112, hx - 8, g - 74, fill="#2d2d33")
+        self.cv.create_line(hx - 8, g - 84, hx + 135, g - 120, fill="#4a4a52")
+        self.R(hx + 160, g - 90, 30, 90, "#8fb3c0", "#2a3a44")         # door with cyan grid
+        for r in range(3):
+            for c in range(2):
+                self.R(hx + 166 + c * 11, g - 80 + r * 10, 8, 6, "#4fe0ff")
+        self.cv.create_oval(hx + 165, g - 118, hx + 177, g - 106, fill="#2a2a2a")
+        self.cv.create_oval(hx + 180, g - 118, hx + 192, g - 106, fill="#2a2a2a")
+
+    # ---- level 2: sunny campus
+    def bg_campus(self, cam):
+        self.cloud_layer(cam, .08, ((90, 40, 1.2), (470, 75, 1.4), (640, 20, 1.0), (260, 130, 1.1)), "#ffffff", "#dcecf8")
+        o, top = cam * .4, GY - 190
+        self.R(0, top, W, 190, "#e6c29a")                              # school wall
+        self.R(0, top - 14, W, 14, "#a9715a")
+        tile = self.tile("campus")                                      # windows + pillars, pre-rendered
+        for px in range(int(o // 260) * 260 - 260, int(o) + W + 300, 260):
+            self.cv.create_image(px - o, top, image=tile, anchor="nw")
+        for ex in (300, 1500, 2700):                                # main entrance + sign
+            sx = ex - o
+            if -300 < sx < W:
+                self.R(sx, top + 20, 230, 28, "#f0d5b0", "#8a5a3c")
+                self.cv.create_text(sx + 115, top + 34, text="PYTHON HIGH SCHOOL", font=(FONT, 10, "bold"), fill="#4a3a2a")
+                self.R(sx + 20, top + 60, 190, 130, "#8fb8d8", "#4d6c88")
+                for k in range(1, 6):
+                    self.R(sx + 20 + k * 32, top + 60, 2, 130, "#4d6c88")
+                self.R(sx + 10, GY - 18, 210, 18, "#9a9aa0")
+        for lx in (900, 2100):                                      # lockers
+            sx = lx - o
+            if -160 < sx < W:
+                self.R(sx, GY - 110, 150, 110, "#6f8fc0", "#3a557f")
+                for k in range(1, 6):
+                    self.R(sx + k * 25, GY - 110, 2, 110, "#3a557f")
+        for bx in range(0, 3600, 70):                               # bushes
+            sx = bx - o
+            if -80 < sx < W:
+                self.cv.create_oval(sx, GY - 30, sx + 70, GY + 6, fill="#3aa04a", outline="")
+        o2 = cam * .55
+        for tx in range(0, 3400, 330):                              # trees (one pink!)
+            sx = tx - o2
+            if -120 < sx < W + 60:
+                pink = (tx // 330) % 4 == 1
+                self.R(sx + 22, GY - 95, 14, 95, "#7a4a24")
+                self.cv.create_oval(sx - 10, GY - 190, sx + 70, GY - 70, fill="#e07fa8" if pink else "#2f8f3a", outline="")
+                self.cv.create_oval(sx + 8, GY - 165, sx + 52, GY - 115, fill="#c0608a" if pink else "#1f6f2a", outline="")
+        for lx in range(160, 3400, 660):                            # lamp posts
+            sx = lx - o2
+            if -30 < sx < W:
+                self.R(sx, GY - 170, 6, 170, "#9a9aa0")
+                self.R(sx - 8, GY - 182, 22, 12, "#d8c08a")
+
+    # ---- level 3: open-air school corridor (louvered green windows, pillars, potted plants)
+    def bg_hall(self, cam):
+        self.R(0, 0, W, 38, "#f2ecd0")                                 # ceiling + lights
+        self.R(0, 38, W, 6, "#d9cf9f")
+        o = cam * .6
+        for lx in range(int(o // 300) * 300 - 300, int(o) + W + 300, 300):
+            self.R(lx - o + 60, 12, 120, 8, "#fff", "#bbb")
+        self.R(0, GY - 34, W, 10, "#2a8a4f")                           # green stripe along the wall
+        self.R(0, GY - 24, W, 24, "#e3cb78")
+        tile = self.tile("hall")
+        for wx in range(int(o // 220) * 220 - 220, int(o) + W + 220, 220):
+            self.cv.create_image(wx - o + 24, 44, image=tile, anchor="nw")
+
+    # ---- pre-rendered background tiles (one canvas item each instead of ~30)
+    def tile(self, name):
+        if name not in self.tiles:
+            self.tiles[name] = self.build_sky(int(name[3:])) if name.startswith("sky") else getattr(self, "build_" + name)()
+        return self.tiles[name]
+
+    def build_hall(self):                                              # 176 x 356: window + pillar + plant
+        r = Raster(176, GY - 44)
+        sx, Y = 6, (lambda y: y - 44)
+        r.box(sx, Y(GY - 215), 110, 150, "#6aa05a", "#3f6f3a")         # green frame
+        r.rect(sx + 6, Y(GY - 209), 98, 138, "#4c6b55")                # dark mesh
+        for k in range(0, 98, 14):
+            r.line(sx + 6 + k, Y(GY - 209), sx + 6 + k + 14, Y(GY - 71), "#7fa586")
+        for k in range(1, 5):
+            r.rect(sx + 6, Y(GY - 209 + k * 27), 98, 5, "#9db8a2")     # louvers
+        r.rect(sx - 6, Y(GY - 65), 122, 8, "#7a4a24")                  # wooden sill
+        r.rect(sx + 140, 0, 30, GY - 78, "#dcc36c")                    # thick pillar
+        r.rect(sx + 140, 0, 8, GY - 78, "#ecd98f")
+        px = sx + 8                                                    # potted plant
+        r.oval(px - 8, Y(GY - 50), px + 26, Y(GY - 16), "#3aa04a")
+        r.oval(px + 4, Y(GY - 58), px + 30, Y(GY - 28), "#2f8f3a")
+        r.box(px, Y(GY - 20), 18, 20, "#b0452d", "#6e2a1a")
+        return r.img
+
+    def build_campus(self):                                            # 260 x 190: five window columns + a pillar
+        r = Raster(260, 190)
+        for wx in range(0, 260, 52):
+            for wy in (22, 110):
+                r.box(wx, wy, 36, 40, "#8fb8d8", "#5b7c99")
+                r.rect(wx + 17, wy, 2, 40, "#5b7c99")
+        r.rect(37, 0, 14, 190, "#d1a77c")
+        return r.img
+
+    GROUND = [("#ecc98d", "#d9a86a", "#bf8a52", "#a2703f"),           # sandy street
+              ("#78b955", "#5e9a42", "#a06b3a", "#7a4f28"),           # grass + soil
+              ("#d9c59b", "#cbb487", "#c4ad7f", "#a89063")]           # corridor tiles
+
+    def bg_street(self, cam):                                          # level 1: dawn street
+        self.cloud_layer(cam, .1, ((60, 70, 1.3), (430, 40, 1.7), (720, 105, 1.1), (250, 120, 1.2)), "#fff0de", "#f2c3b2")
+        self.ridge(cam, .16, 300, "#d29aa0", 11, 70)
+        self.ridge(cam, .26, 345, "#b9808c", 23, 50)
+        o = cam * .4
+        for i in range(-1, 18):                                        # repeating houses
+            sx, h = i * 185 - o, (105, 140, 120)[i % 3]
+            if sx > W or sx < -190:
+                continue
+            self.R(sx, GY - h, 150, h, "#8d6070")
+            self.cv.create_polygon(sx - 10, GY - h, sx + 75, GY - h - 30 - (i % 2) * 10, sx + 160, GY - h, fill="#5f3d50")
+            if i % 2 == 0:
+                self.R(sx + 28, GY - h + 28, 16, 20, "#f4c860")
+            self.R(sx + 100, GY - h + 30, 16, 22, "#6a4558")
+            self.R(sx + 60, GY - 36, 22, 36, "#3f2838")
+        hx = 250 - cam * .5
+        if -260 < hx < W:
+            self.store(hx)
+
+    def ground_art(self, cam):
+        pal = self.GROUND[self.level]
+        for x, y, w in self.ground:
+            sx = x - cam
+            if sx > W or sx + w < 0:
+                continue
+            a, b = max(sx, -30), min(sx + w, W + 30)
+            self.R(sx, GY, w, H - GY, pal[2])
+            self.R(sx, GY, w, 14, pal[1])
+            self.R(sx, GY, w, 5, pal[0])
+            first = int(a - sx) // 28 * 28
+            if self.level < 2:
+                for k in range(first, int(b - sx), 28):                # dirt dashes
+                    qx, qy = sx + k + (k // 28 % 3) * 7, GY + 26 + (k // 28 % 4) * 14
+                    self.cv.create_line(qx, qy, qx + 7, qy + 1, width=2, fill=pal[3], capstyle="round")
+            else:
+                for k in range(int(a - sx) // 70 * 70, int(b - sx), 70):
+                    self.cv.create_line(sx + k, GY + 8, sx + k, H, width=2, fill=pal[3])
+                self.cv.create_line(a, GY + 44, b, GY + 44, width=2, fill=pal[3])
+            pts, xx = [], a                                            # inked, wobbly top edge
+            while xx < b + 28:
+                dx, dy = self.wob(int((xx - sx) / 28) + int(x), 1.3)
+                pts += [xx, GY + dy]
+                xx += 28
+            self.cv.create_line(pts, width=5, fill=INK, smooth=True, capstyle="round")
+            if self.level == 1:                                        # grass tufts
+                for k in range(int(a - sx) // 42 * 42, int(b - sx), 42):
+                    gx = sx + k + 9
+                    self.cv.create_line(gx - 4, GY - 1, gx - 6, GY - 9, gx - 1, GY - 3, gx + 1, GY - 11, gx + 4, GY - 3, gx + 8,
+                                        GY - 8, width=2, fill=INK, joinstyle="round", capstyle="round")
+            for ex_ in (sx, sx + w):                                   # inked cliff edges of the pits
+                if -10 < ex_ < W + 10 and (ex_ == sx and x > 0 or ex_ == sx + w and x + w < self.L["len"]):
+                    self.cv.create_line(ex_, GY, ex_, H, width=5, fill=INK)
+        col = ("#d49a5a", "#ecbd80") if self.level < 2 else ("#6d8fc4", "#93b2dc")
+        for x, y, w in self.plats:                                     # benches / desks
+            self.plat(x, y, w, col, cam)
+        for m in self.dyn:                                             # moving (purple) and falling (red) platforms
+            if m.st == "gone":
+                continue
+            jit = random.randint(-1, 1) if m.st == "shake" else 0
+            self.plat(m.x + jit, m.y, m.w, ("#d0705f", "#f09a8a") if m.kind == "fall" else ("#8a5fd0", "#b48af0"), cam)
+
+    def plat(self, wx, y, w, col, cam):
+        sx = wx - cam
+        if sx > W or sx + w < 0:
+            return
+        sd = int(wx) % 97
+        self.hose([(sx + 11, y + 12), (sx + 11, y + 30)], "#6a4122", 4, sd)
+        self.hose([(sx + w - 11, y + 12), (sx + w - 11, y + 30)], "#6a4122", 4, sd + 1)
+        self.rectp(sx, y, w, 14, col[0], 3, sd + 2, .8)
+        self.cv.create_line(sx + 5, y + 4.5, sx + w - 5, y + 4.5, width=2, fill=col[1], capstyle="round")
+
+    def draw_enemy(self, e, ex, ey):
+        d, sd, ph, k = (-1 if e.vx < 0 else 1), int(e.lo) % 97, e.x / 7, e.k
+        if k == "dog":
+            self.draw_dog(ex, ey, d, ph, sd)
+        elif k == "pigeon":
+            self.draw_bird(ex, ey, d, sd)
+        elif k == "ball":
+            self.draw_ball(ex, ey, sd)
+        elif k == "plane":
+            self.draw_plane(ex, ey, d, sd)
+        elif k == "janitor":
+            self.draw_janitor(ex, ey, d, ph, sd)
+        else:
+            self.draw_principal(ex, ey, d, ph, sd)
+            for i in range(e.hp):
+                self.draw_heart(ex + 20 + (i - (e.hp - 1) / 2) * 19, ey - 13, .75)
+
+    def draw_world(self):
+        cam, p = self.cam, self.p
+        self.sky(cam)
+        self.ground_art(cam)
+        for x, w in self.L["pud"]:
+            if -w < x - cam < W:
+                self.blob(x - cam + w / 2, GY - 2.5, w / 2, 4.6, "#6ab8f0", int(x) % 90, 2.5, 10, .6)
+                self.blob(x - cam + 14, GY - 3.6, 7, 1.3, "#d6efff", int(x) % 90 + 1, 0, 8, 0)
+        d = self.door - cam                                            # Room 101 door
+        if -90 < d < W:
+            self.rectp(d, GY - 110, 70, 110, "#9a5a2e", 4, 81, .8)
+            for q in (23, 47):
+                self.cv.create_line(d + q, GY - 107, d + q, GY - 3, width=1.5, fill=INK)
+            self.rectp(d + 14, GY - 95, 42, 36, "#cfeaf5", 3, 82, .5)
+            self.cv.create_line(d + 35, GY - 93, d + 35, GY - 61, d + 35, GY - 77, d + 16, GY - 77, d + 54, GY - 77, width=1.5, fill=INK)
+            self.blob(d + 58, GY - 47, 3.6, 3.6, "#ffd23f", 83, 2, 8, .2)
+            self.rectp(d - 5, GY - 143, 80, 24, "#fbf3dc", 3, 84, .6)
+            self.cv.create_text(d + 35, GY - 131, text="ROOM 101", font=(FONT, 10, "bold"), fill=INK)
+        for x, y, on in self.coins:
+            if on and -30 < x - cam < W:
+                self.draw_coin(x - cam + 12, y + 12 + math.sin(self.tick / 10 + x) * 3, self.tick / 9 + x)
+        for x, y, on in self.cups:
+            if on and -30 < x - cam < W:
+                self.draw_cup(x - cam, y + math.sin(self.tick / 10) * 3)
+        for x, y, kind, on in self.pw:
+            if on and -30 < x - cam < W:
+                self.draw_power(x - cam, y + math.sin(self.tick / 9 + x) * 3, kind)
+        if self.idc[2]:
+            ix, iy = self.idc[0] - cam, self.idc[1] + math.sin(self.tick / 8) * 4
+            self.draw_idcard(ix, iy)
+            self.T(ix + 12, iy - 22, "ID!", 12, "#ffd23f", "n")
+        for e in self.en:
+            if not e.alive or not -60 < e.x - cam < W + 60:
+                continue
+            if e.flash > 0 and (self.tick // 3) % 2:                   # stunned boss blinks
+                continue
+            self.draw_enemy(e, e.x - cam, e.y)
+        for dx, dy, vy, kind in self.drops:
+            if -10 < dx - cam < W + 10:
+                self.blob(dx - cam, dy, 4, 5.5, "#f4f4f4" if kind == "pigeon" else "#cdd8ea", int(dx) % 50, 2, 8, .3)
+        if self.shield:                                                # umbrella held over the player's head
+            self.draw_umbrella(p.x - cam + 13, p.y - 5, 17)
+        if not (p.inv > 0 and (self.tick // 4) % 2):                   # player (blinks when hit)
+            mode = "air" if not p.ground else "run" if p.vx else "idle"
+            self.draw_student(p.x - cam + 13, p.y - 1, 1.0, p.face, mode, p.x / 11)
+        for x, y, vx, vy, life, col in self.fx:
+            r = 1.5 + life / 9
+            self.cv.create_oval(x - cam - r, y - r, x - cam + r, y + r, fill=col, outline=INK, width=1)
+        if self.shake > 0:                                             # screen shake when hurt (HUD stays still)
+            k = self.shake / 14 * 5
+            self.cv.move("all", random.uniform(-k, k), random.uniform(-k, k))
+            self.shake -= 1
+        self.hud()
+
+    def hud(self):
+        self.T(12, 6, "EXCUSES", 10, "#ffd23f")
+        for i in range(max(0, self.lives)):
+            self.draw_heart(24 + i * 30, 36, 1.2)
+        self.draw_coin(22, 70, self.tick / 10, 9)
+        self.T(40, 60, "x %d  [%d to 1UP]" % (self.ncoins, 25 - self.ncoins % 25), 12, "#ffd23f")
+        y = 88
+        if self.shield:
+            self.T(12, y, "UMBRELLA READY", 10, "#ff8a94")
+            y += 16
+        if self.dj_t > 0:
+            self.T(12, y, "SPRING SHOES %ds" % math.ceil(self.dj_t), 10, "#7be06f")
+        self.T(W - 12, 8, "SCORE %06d" % self.score, 14, "#fff", "ne")
+        left = max(0, math.ceil(self.tl))
+        low = self.tl < 10 and (self.tick // 15) % 2
+        self.T(W / 2, 4, "BELL %d:%02d" % (left // 60, left % 60), 22, "#ff5a5a" if low else "#ffd23f", "n")
+        self.T(W / 2, 36, "LV%d %s [%s]" % (self.level + 1, self.L["name"], DIFFS[self.diff]["name"]), 10, "#f3e6c8", "n")
+        self.draw_idcard(W - 168, 28, .9)
+        self.T(W - 120, 38, "ID OK" if self.has_id else "NO ID", 12, "#7be06f" if self.has_id else "#ff5a5a")
+        if not self.snd.music_on or not self.snd.sfx_on:
+            self.T(W - 12, 62, "MUSIC OFF" if not self.snd.music_on else "SFX OFF", 9, "#cfc4a8", "ne")
+        if self.tt > 0:
+            msg = self.toast
+            w = len(msg) * 12 + 36
+            self.rectp(W / 2 - w / 2, 80, w, 32, "#2b1a14", 3, 91, .8)
+            self.T(W / 2, 86, msg, 12, "#fff6e0", "n")
+
+    def draw_loading(self):
+        self.R(0, 0, W, H, "#2b1a14")
+        self.draw_student(W / 2, 96 + math.sin(self.tick / 12) * 4, 2.6, 1, "idle")
+        self.T(W / 2, 262, "LOADING SOUNDS...", 18, "#ffd23f", "n")
+        f = self.snd.done / max(1, self.snd.total)
+        self.rectp(W / 2 - 150, 304, 300, 18, "#17110d", 3, 95, .5)
+        self.R(W / 2 - 146, 308, 292 * f, 10, "#7be06f")
+        self.T(W / 2, 336, "first launch only", 10, "#f3e6c8", "n")
+
+    def draw_title(self, win=False):
+        self.level = 0
+        self.sky(self.tick * 0.5 % 600 if not win else 0)
+        self.R(0, GY, W, H - GY, "#bf8a52")
+        self.R(0, GY, W, 14, "#d9a86a")
+        self.cv.create_line(0, GY, W, GY, width=5, fill=INK)
+        self.draw_student(130, GY - 122 + math.sin(self.tick / 12) * 4, 2.6, 1, "idle")
+        cx = W / 2 + 60
+        self.T(cx, 14, "BEAT THE", 50, "#ffd23f", "n")
+        self.T(cx, 74, "BELL!", 64, "#5aa9ff", "n")
+        self.T(cx, 164, "DON'T BE LATE TO CLASS!", 14, "#fff", "n")
+        if win:
+            return
+        top = min(self.data.get("unlocked", 0), len(LEVELS) - 1)
+        self.T(W - 12, 8, "BEST %06d" % self.data.get("best", 0), 10, "#7be06f", "ne")
+        if (self.tick // 25) % 2:                                    # 1) the main action
+            self.T(cx, 206, "PRESS ENTER TO START", 22, "#7be06f", "n")
+        self.card(cx - 200, 258, 400, 84)                            # 2) small options box
+        self.T(cx, 272, "DIFFICULTY: %s  (D)" % DIFFS[self.diff]["name"], 12, "#ffd23f", "n")
+        name = "LEVEL %d - %s" % (self.sel + 1, LEVELS[self.sel]["name"])
+        self.T(cx, 302, ("< %s >" % name) if top else name, 12, "#ffd23f", "n")
+        self.T(cx, 358, "A/D MOVE   SPACE JUMP   P PAUSE   M MUSIC", 10, "#f3e6c8", "n")   # 3) quiet hint line
+
+
+if __name__ == "__main__":
+    Game().root.mainloop()
