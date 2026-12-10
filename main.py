@@ -5,6 +5,9 @@ No image files, no game engine: every character is vector shapes with boiling in
 Run:      python beat_the_bell.py
 Controls: LEFT/RIGHT or A/D = move | SPACE/UP/W = jump (hold = higher) | P = pause | ENTER = confirm
           M = music on/off | N = sound effects on/off | D = difficulty (title) | LEFT/RIGHT = level select (title)
+          C = change uniform (title): male / female student uniform or PE uniform
+          H = how to play guide (title)
+          F11 = toggle fullscreen | ESC = leave fullscreen
           Mouse/touch: left quarter = left, next quarter = right, right half = run + jump
 Optional: pip install pygame  ->  lag-free audio, real volume control and gamepad support (works without it).
 Goal:     find your ID, then reach the classroom door before the bell rings!
@@ -61,16 +64,16 @@ LEVELS = [
          + row(150, 360, 4) + row(1525, 295, 2) + row(2325, 335, 2),
          cups=[(560, 222)], id=(1260, 222), chk=[0, 900, 1600, 2400],
          mov=[("h", 805, 330, 90, 90, 1.1), ("fall", 1510, 335, 80, 0, 0), ("v", 2310, 380, 80, 80, 1.0)],
-         pw=[(1300, 365, "umb"), (2000, 365, "dj")]),
+         pw=[(2000, 365, "dj")]),
     dict(name="CAMPUS GROUNDS", time=60, len=3600,
-         intro="So many dogs on the way!|No ID, no entry. Find it first!",
+         intro="Watch out for runaway students!|No ID, no entry. Find it first!",
          ground=[(0, 700), (800, 1300), (1420, 2000), (2120, 2700), (2800, 3600)],
          plats=[(250, 320, 110), (450, 260, 100), (900, 330, 100), (1050, 270, 100), (1500, 320, 110),
                 (1680, 260, 100), (1850, 320, 100), (2200, 320, 110), (2380, 260, 100), (2900, 320, 110),
                 (3100, 260, 110)],
-         en=[("dog", 500, 350, 680, None), ("dog", 1000, 820, 1280, None), ("pigeon", 1600, 1450, 1950, 250),
-             ("dog", 2300, 2150, 2680, None), ("pigeon", 2500, 2300, 2700, 230), ("dog", 3000, 2830, 3300, None),
-             ("dog", 3300, 3150, 3500, None)],
+         en=[("student", 500, 350, 680, None), ("student", 1000, 820, 1280, None), ("pigeon", 1600, 1450, 1950, 250),
+             ("student", 2300, 2150, 2680, None), ("pigeon", 2500, 2300, 2700, 230), ("student", 3000, 2830, 3300, None),
+             ("student", 3300, 3150, 3500, None)],
          pud=[(420, 50), (1150, 50), (1900, 50), (2550, 50), (3400, 50)],
          coins=row(260, 285, 3) + row(460, 225, 3) + arc(690, 360, 4, 130) + row(910, 295, 3) + row(1060, 235, 3)
          + arc(1290, 360, 4, 140) + row(1510, 285, 3) + row(1690, 225, 3) + row(1860, 285, 3)
@@ -79,10 +82,10 @@ LEVELS = [
          cups=[(470, 222), (2410, 222)], id=(1070, 232), chk=[0, 800, 1420, 2120, 2800],
          mov=[("h", 705, 340, 90, 90, 1.2), ("fall", 1310, 335, 80, 0, 0), ("v", 2010, 380, 80, 90, 1.0),
               ("fall", 2710, 335, 80, 0, 0)],
-         pw=[(1750, 365, "umb"), (2500, 365, "dj")]),
+         pw=[(2500, 365, "dj")]),
     dict(name="HALLWAY RUSH", time=60, len=3800,
          intro="Dodgeballs and paper planes!|Stomp the Principal 3 times!",
-         ground=[(0, 600), (720, 1250), (1370, 1800), (1930, 2450), (2570, 3100), (3220, 3800)],
+         ground=[(0, 3800)],
          plats=[(250, 320, 110), (420, 260, 100), (800, 330, 100), (950, 270, 100), (1450, 320, 110),
                 (1600, 260, 100), (2000, 320, 110), (2200, 260, 110), (2650, 320, 110), (2800, 260, 100),
                 (3300, 320, 110), (3480, 260, 100)],
@@ -92,15 +95,16 @@ LEVELS = [
              ("plane", 3400, 3240, 3780, 230), ("ball", 3650, 3500, 3780, None),
              ("janitor", 1700, 1480, 1760, None), ("janitor", 2900, 2700, 3050, None),
              ("principal", 3540, 3400, 3640, None)],
-         pud=[(350, 50), (1000, 50), (1500, 50), (2150, 50), (2900, 50), (3550, 50)],
+         pud=[],
+         slip=[(350, 50), (1000, 50), (1500, 50), (2150, 50), (2900, 50), (3550, 50)],
          coins=row(260, 285, 3) + row(430, 225, 3) + arc(610, 360, 4) + row(810, 295, 3) + row(960, 235, 3)
          + arc(1260, 360, 4) + row(1460, 285, 3) + row(1610, 225, 3) + arc(1810, 360, 4) + row(2010, 285, 3)
          + row(2210, 225, 3) + arc(2460, 360, 4) + row(2660, 285, 3) + row(2810, 225, 3) + arc(3110, 360, 4)
          + row(3310, 285, 3) + row(3490, 225, 3) + row(1265, 295, 2) + row(2465, 295, 2),
          cups=[(440, 222), (2230, 222)], id=(970, 232), chk=[0, 720, 1370, 1930, 2570, 3220],
-         mov=[("h", 610, 340, 90, 90, 1.3), ("fall", 1260, 335, 80, 0, 0), ("v", 1810, 380, 80, 90, 1.0),
-              ("fall", 2460, 335, 80, 0, 0), ("h", 3110, 340, 90, 90, 1.3)],
-         pw=[(1100, 365, "dj"), (3330, 365, "umb")]),
+         mov=[("h", 610, 340, 90, 90, 1.3), ("v", 1810, 380, 80, 90, 1.0),
+              ("h", 3110, 340, 90, 90, 1.3)],
+         pw=[(1100, 365, "dj")]),
 ]
 
 THEMES = [
@@ -112,6 +116,7 @@ STOMP = ["Sorry po! Excuse me!", "Boink! Not today!", "Stomped it, still on time
 HURT = dict(dog="A stray dog chased you! -1 excuse", pigeon="Pigeon attack! -1 excuse",
             ball="Dodgeball to the face! -1 excuse", plane="Paper plane! Who threw that?",
             pit="You fell in a manhole!", time="THE BELL RANG! You're LATE!",
+            student="A running student bumped you! -1 excuse",
             janitor="Mop attack! -1 excuse", principal="THE PRINCIPAL! -1 excuse")
 
 
@@ -252,6 +257,8 @@ SFX = dict(
     coin=lambda: seq((988, .07, "sq", .25), (1319, .2, "sq", .25)),
     stomp=lambda: seq((260, .12, "sq", .3, 70)),
     hurt=lambda: seq((420, .35, "sq", .3, 100)),
+    heartbeat=lambda: seq((82, .18, "sin", .4, 45), (0, .22, "sin", 0),
+                          (92, .18, "sin", .4, 50), (0, .6, "sin", 0)),
     splash=lambda: seq((1, .25, "noise", .3)),
     cup=lambda: seq(*[(f, .07, "sq", .25) for f in (523, 659, 784, 1047)]),
     id=lambda: seq(*[(f, .09, "sq", .25) for f in (659, 784, 1047)]),
@@ -262,6 +269,7 @@ SFX = dict(
     start=lambda: seq(*[(f, .1, "sq", .25) for f in (392, 523, 659, 784)]),
     clear=lambda: seq(*[(f, d, "sq", .25) for f, d in ((523, .1), (523, .1), (523, .1), (659, .25),
                                                        (523, .1), (659, .1), (784, .45))]),
+    celebrate=music_win,
     over=lambda: seq(*[(f, .28, "tri", .45) for f in (392, 330, 262, 196)]),
     pow=lambda: seq(*[(f, .06, "sq", .25) for f in (392, 523, 659, 784, 1047)]),
     pop=lambda: seq((700, .12, "sq", .25, 200)),
@@ -297,6 +305,8 @@ class Sound:
         self.music_on, self.sfx_on = True, True
         self.track, self.vol, self.playing, self.last_sfx = None, 1.0, None, 0.0
         self.amb_procs = []                               # external-player processes of ambient sounds (so they can be stopped)
+        self.heartbeat_channel, self.heartbeat_proc = None, None
+        self.low_health = False
         self.names = list(SFX) + list(TRACKS)
         self.done, self.total, self.state = 0, len(self.names), "building"
         self.dir = os.path.join(tempfile.gettempdir(), "beat_the_bell_snd_v5")
@@ -317,6 +327,8 @@ class Sound:
         return mine if os.path.exists(mine) else self.gen(n)
 
     def vol_for(self, n):                                 # your own .wav = untouched (1.0); built-in sounds are lowered
+        if n == "heartbeat":
+            return 1.0
         if os.path.exists(os.path.join(SOUND_DIR, n + ".wav")):
             return 1.0
         return AMB_VOL if n in AMBIENT else SFX_VOL
@@ -395,15 +407,48 @@ class Sound:
             self.last_sfx = time.perf_counter()
         try:
             if self.kind == "pg":
-                self.clips[n].play()
+                channel = self.clips[n].play()
+                if n == "heartbeat":
+                    self.heartbeat_channel = channel
             elif self.kind == "win":
                 self.mci('play sfx_%s from 0' % n, None, 0, 0)
             else:
                 pr = subprocess.Popen(self.cmd + [self.path(n)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if n in AMBIENT:
                     self.amb_procs = [q for q in self.amb_procs if q.poll() is None] + [pr]
+                elif n == "heartbeat":
+                    self.heartbeat_proc = pr
         except Exception:
             pass
+
+    def stop_heartbeat(self):
+        try:
+            if self.kind == "pg" and self.heartbeat_channel:
+                self.heartbeat_channel.stop()
+                self.heartbeat_channel = None
+            elif self.kind == "win":
+                self.mci('stop sfx_heartbeat', None, 0, 0)
+            elif self.kind == "cmd" and self.heartbeat_proc:
+                if self.heartbeat_proc.poll() is None:
+                    self.heartbeat_proc.terminate()
+                self.heartbeat_proc = None
+        except Exception:
+            pass
+
+    def set_low_health(self, active):
+        if active == self.low_health:
+            return
+        self.low_health = active
+        if not self.ok:
+            return
+        for n in SFX:
+            volume = self.vol_for(n)
+            if active and n != "heartbeat":
+                volume = min(volume, .2)
+            if self.kind == "pg":
+                self.clips[n].set_volume(volume)
+            elif self.kind == "win":
+                self.mci('setaudio sfx_%s volume to %d' % (n, int(volume * 1000)), None, 0, 0)
 
     def stop_ambient(self):                               # cut the background wavs / barks (level cleared, game over, new level)
         if not self.ok:
@@ -595,19 +640,89 @@ class Cv(tk.Canvas):
     """Canvas that can tone every colour it is given (used while the painted background is drawn)."""
     tone_on = False
 
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.view_scale = 1.0
+        self.scale_x = 1.0
+        self.scale_y = 1.0
+        self.view_x = 0.0
+        self.view_y = 0.0
+        self._zoom_cache = {}
+
+    def configure_view(self, width, height):
+        self.scale_x = width / W
+        self.scale_y = height / H
+        self.view_scale = math.sqrt(self.scale_x * self.scale_y)
+        self.view_x = 0.0
+        self.view_y = 0.0
+
+    def logical_point(self, x, y):
+        return ((x - self.view_x) / self.scale_x,
+                (y - self.view_y) / self.scale_y)
+
+    def _coords(self, coords):
+        if len(coords) == 1 and isinstance(coords[0], (list, tuple)):
+            coords = coords[0]
+        return [v * self.scale_x + self.view_x if i % 2 == 0 else v * self.scale_y + self.view_y
+                for i, v in enumerate(coords)]
+
     def _k(self, kw):
+        kw = dict(kw)
         if self.tone_on:
             for key in ("fill", "outline"):
                 if kw.get(key):
                     kw[key] = tone(kw[key])
+        if "width" in kw:
+            kw["width"] = max(1, kw["width"] * self.view_scale)
         return kw
 
-    def create_rectangle(self, *a, **kw): return tk.Canvas.create_rectangle(self, *a, **self._k(kw))
-    def create_polygon(self, *a, **kw): return tk.Canvas.create_polygon(self, *a, **self._k(kw))
-    def create_oval(self, *a, **kw): return tk.Canvas.create_oval(self, *a, **self._k(kw))
-    def create_line(self, *a, **kw): return tk.Canvas.create_line(self, *a, **self._k(kw))
-    def create_arc(self, *a, **kw): return tk.Canvas.create_arc(self, *a, **self._k(kw))
-    def create_text(self, *a, **kw): return tk.Canvas.create_text(self, *a, **self._k(kw))
+    def create_rectangle(self, *a, **kw):
+        return tk.Canvas.create_rectangle(self, *self._coords(a), **self._k(kw))
+    def create_polygon(self, *a, **kw):
+        return tk.Canvas.create_polygon(self, *self._coords(a), **self._k(kw))
+    def create_oval(self, *a, **kw):
+        return tk.Canvas.create_oval(self, *self._coords(a), **self._k(kw))
+    def create_line(self, *a, **kw):
+        return tk.Canvas.create_line(self, *self._coords(a), **self._k(kw))
+    def create_arc(self, *a, **kw):
+        return tk.Canvas.create_arc(self, *self._coords(a), **self._k(kw))
+    def create_text(self, *a, **kw):
+        if len(a) >= 2:
+            x = a[0] * self.scale_x + self.view_x
+            y = a[1] * self.scale_y + self.view_y
+            a = (x, y) + a[2:]
+        if "font" in kw:
+            font = kw["font"]
+            if isinstance(font, tuple) and len(font) >= 2:
+                font = (font[0], max(1, round(font[1] * self.view_scale))) + font[2:]
+                kw["font"] = font
+        return tk.Canvas.create_text(self, *a, **self._k(kw))
+
+    def create_image(self, x, y, **kw):
+        image = kw.get("image")
+        if image is not None:
+            def ratio(scale):
+                best_k, best_n, best_error = 1, 1, abs(scale - 1)
+                for n in range(1, 13):
+                    k = max(1, round(scale * n))
+                    error = abs(scale - k / n)
+                    if error < best_error:
+                        best_k, best_n, best_error = k, n, error
+                common = math.gcd(best_k, best_n)
+                return best_k // common, best_n // common
+
+            kx, nx = ratio(self.scale_x)
+            ky, ny = ratio(self.scale_y)
+            cache_key = (str(image), kx, nx, ky, ny)
+            if cache_key not in self._zoom_cache:
+                scaled = image.zoom(kx, ky) if kx > 1 or ky > 1 else image
+                scaled = scaled.subsample(nx, ny) if nx > 1 or ny > 1 else scaled
+                self._zoom_cache[cache_key] = scaled
+            kw["image"] = self._zoom_cache[cache_key]
+        x = x * self.scale_x + self.view_x
+        y = y * self.scale_y + self.view_y
+        return tk.Canvas.create_image(self, x, y, **kw)
+
 
 
 # ---- pixel font (5x7 bitmap, drawn in code so no font file is needed)
@@ -667,6 +782,43 @@ Z 11111 00001 00010 00100 01000 10000 11111
 PIX = {ln[0]: ln[2:].split() for ln in _G.splitlines()}
 
 
+# ------------------------------------------------------------------ UNIFORMS (character customization)
+# Colours and outfits follow the RTU Center for Student Affairs "University Uniform Guide 2023".
+# self.look = (girl, pe): girl 0/1 picks the character, pe 0/1 picks the outfit. Purely cosmetic.
+SKIN, HAIR = "#f6cda4", "#1b1b2b"
+U_BLUE, U_BLUE_HI = "#9ec3eb", "#c6ddf5"                       # light-blue polo / blouse
+U_NAVY, U_NAVY_HI = "#222c52", "#3d4b86"                       # pants, skirt, piping
+U_GOLD, U_ROYAL, U_WHITE = "#f2b705", "#1e44d4", "#fbfaf2"     # cuff trim / PE blue / PE white
+LOOKS = [
+    dict(look=(0, 0), name="STUDENT UNIFORM", who="MALE", short="MALE UNIFORM", parts="MEN'S POLO AND PANTS",
+         trim="LIGHT BLUE, NAVY, GOLD CUFFS"),
+    dict(look=(1, 0), name="STUDENT UNIFORM", who="FEMALE", short="FEMALE UNIFORM", parts="WOMEN'S BLOUSE AND SKIRT",
+         trim="NAVY PIPING, GOLD CUFFS"),
+    dict(look=(0, 1), name="PE UNIFORM", who="MALE", short="PE - MALE", parts="BLUE AND WHITE JERSEY + PANTS",
+         trim="ROYAL BLUE, WHITE AND YELLOW"),
+    dict(look=(1, 1), name="PE UNIFORM", who="FEMALE", short="PE - FEMALE", parts="BLUE AND WHITE JERSEY + PANTS",
+         trim="ROYAL BLUE, WHITE AND YELLOW"),
+]
+LOOK_BY = {l["look"]: l for l in LOOKS}
+
+
+def clip_band(pts, cx, cy, nx, ny, lo, hi):
+    """Cut a convex polygon down to the strip lo <= (p - c) . n <= hi (used for the PE jersey stripes)."""
+    def cut(poly, f):
+        out = []
+        for i, p in enumerate(poly):
+            q = poly[(i + 1) % len(poly)]
+            fp, fq = f(p), f(q)
+            if fp >= 0:
+                out.append(p)
+            if (fp >= 0) != (fq >= 0):
+                t = fp / (fp - fq)
+                out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+        return out
+    s = lambda p: (p[0] - cx) * nx + (p[1] - cy) * ny
+    return cut(cut(pts, lambda p: s(p) - lo), lambda p: hi - s(p))
+
+
 class Art:
     # ---- primitives
     def wob(self, i, amp=1.0):                     # deterministic jitter that changes ~12x per second (line boil)
@@ -692,16 +844,19 @@ class Art:
             x, y = math.cos(a) * rx, math.sin(a) * ry
             dx, dy = self.wob(seed * 31 + k, amp)
             pts.append((cx + x * cr - y * sr + dx, cy + x * sr + y * cr + dy))
-        return self.cv.create_polygon([c for p in pts for c in p], smooth=True, fill=fill,
+        self._bp = [c for p in pts for c in p]                    # last blob outline (the uniform code re-inks with it)
+        return self.cv.create_polygon(self._bp, smooth=True, fill=fill,
                                       outline=INK if w else "", width=w, joinstyle="round")
 
-    def hose(self, pts, color, w=6, seed=0, amp=.7):   # rubber-hose limb: inked tube
+    def hose(self, pts, color, w=6, seed=0, amp=.7, stripe=None):   # rubber-hose limb: inked tube (+ optional side stripe)
         flat = []
         for i, (x, y) in enumerate(pts):
             dx, dy = self.wob(seed * 17 + i, amp)
             flat += [x + dx, y + dy]
         self.cv.create_line(flat, width=w + 4, fill=INK, smooth=True, capstyle="round", joinstyle="round")
         self.cv.create_line(flat, width=w, fill=color, smooth=True, capstyle="round", joinstyle="round")
+        if stripe:
+            self.cv.create_line(flat, width=max(1.2, w * .22), fill=stripe, smooth=True, capstyle="round", joinstyle="round")
 
     def glove(self, x, y, r=4.5, seed=0):
         self.blob(x, y, r, r * .92, "#fffdf4", seed, 2, 8, .4)
@@ -715,13 +870,18 @@ class Art:
             self.cv.create_line(x - 4.5 * k, y - 5.5 * k + 1.5 * k * d * -1, x + 4.5 * k, y - 5.5 * k + 1.5 * k * d,
                                 width=2.5, fill=INK, capstyle="round")
 
-    # ---- the student (also used big on the title screen)
-    def draw_student(self, ox, top, k=1.0, face=1, mode="idle", phase=0.0):
+    # ---- the student (also used big on the title screen and in the wardrobe). look = (girl, pe), see LOOKS
+    def _draw_student_vector(self, ox, top, k=1.0, face=1, mode="idle", phase=0.0, look=None):
         d, u = face, k
+        girl, pe = look or getattr(self, "look", (0, 0))
         run = mode == "run"
         s, c = (math.sin(phase), math.cos(phase)) if run else (0.0, 1.0)
         bob = (-abs(s) * 2.2 if run else math.sin(self.tick / 16) * .9) * u
         hy, by, hip = top + 12 * u + bob, top + 30 * u + bob, top + 37 * u + bob
+        shirt = U_WHITE if pe else U_BLUE
+        sleeve = U_ROYAL if pe else U_BLUE
+        cuff = "#ffffff" if pe else U_GOLD
+        pants = U_ROYAL if pe else SKIN if girl else U_NAVY            # school-uniform girl: skirt, so bare legs
 
         def foot(side):
             if mode == "air":
@@ -737,29 +897,169 @@ class Art:
                 return ox - d * s * side * 9 * u + side * 2 * u, by + 5 * u - abs(c) * 2 * u
             return ox + side * 11 * u, by + 8 * u
 
-        def limbs(side, last):
+        def leg(side):
             fx, fy = foot(side)
-            self.hose([(ox + side * 3 * u, hip), ((ox + fx) / 2 + d * 2 * u, (hip + fy) / 2), (fx, fy)], "#2f4fa8", 7 * u, 1)
+            self.hose([(ox + side * 3 * u, hip), ((ox + fx) / 2 + d * 2 * u, (hip + fy) / 2), (fx, fy)],
+                      pants, 7 * u, 1, stripe=U_GOLD if pe else None)
             self.blob(fx + d * 2 * u, fy, 6 * u, 3.4 * u, "#f4f1e6", 2, 2.5, 8, .4)
+
+        def arm(side):
             hx, hy2 = hand(side)
             sh = (ox + side * 7 * u, by - 6 * u)
-            self.hose([sh, ((sh[0] + hx) / 2 + side * 2 * u, (sh[1] + hy2) / 2 + 2 * u), (hx, hy2)], "#6fb8f0", 5.5 * u, 3)
+            m = ((sh[0] + hx) / 2 + side * 2 * u, (sh[1] + hy2) / 2 + 2 * u)
+            e = (sh[0] + (m[0] - sh[0]) * .9, sh[1] + (m[1] - sh[1]) * .9)          # where the short sleeve ends
+            self.hose([sh, m, (hx, hy2)], SKIN, 5.5 * u, 3)                          # bare forearm
+            self.hose([sh, ((sh[0] + e[0]) / 2, (sh[1] + e[1]) / 2), e], sleeve, 6.8 * u, 3)
+            self.cv.create_line(sh[0] + (e[0] - sh[0]) * .62, sh[1] + (e[1] - sh[1]) * .62, e[0], e[1],
+                                width=6.8 * u, fill=cuff, capstyle="butt")           # trim band at the sleeve end
             self.glove(hx, hy2, 4 * u, 4)
-        limbs(-1, False)                                                  # far arm + leg
-        self.blob(ox, by - 2 * u, 9.5 * u, 10.5 * u, "#6fb8f0", 5, 3)     # torso (shirt)
+
+        if girl:                                                          # long hair hanging behind the shoulders
+            self.blob(ox - d * 7 * u, hy + 5 * u, 8 * u, 14 * u, HAIR, 15, 3)
+        leg(-1)                                                           # far leg + arm
+        arm(-1)
+        self.blob(ox, by - 2 * u, 9.5 * u, 10.5 * u, shirt, 5, 3)         # torso
+        outline = self._bp
+        px, lw = ox - d * 1.2 * u, max(1.2, 1.3 * u)
+        if pe:                                                            # diagonal blue + yellow swoosh across the jersey
+            cx, cy, n = ox, by - 2 * u, .7071
+            ell = [(cx + 10 * u * math.cos(i * math.pi / 16), cy + 11 * u * math.sin(i * math.pi / 16)) for i in range(32)]
+            for lo, hi, col in ((-3.2, .8, U_ROYAL), (1.5, 2.9, U_GOLD)):
+                band = clip_band(ell, cx, cy, n, -n * d, lo * u, hi * u)
+                if len(band) > 2:
+                    self.cv.create_polygon([v for p in band for v in p], fill=col, outline="")
+        else:
+            edge = U_NAVY if girl else INK                                # blouse has navy piping, polo has a plain collar
+            for sx in (-1, 1):                                            # collar wings
+                self.cv.create_polygon(px + sx * 6.2 * u, by - 11 * u, px + sx * .6 * u, by - 9.8 * u,
+                                       px + sx * 2.6 * u, by - 4.2 * u, fill=U_BLUE_HI, outline=edge, width=lw,
+                                       joinstyle="round")
+            self.cv.create_line(px, by - 8 * u, px, by + 5 * u, width=lw, fill=U_NAVY if girl else U_NAVY_HI)
+            if girl:                                                      # patch pocket with gold top edge
+                x0, x1 = sorted((ox - d * 8.4 * u, ox - d * 3.6 * u))
+                self.cv.create_rectangle(x0, by - 1.4 * u, x1, by + 4 * u, fill=shirt, outline=U_NAVY, width=lw)
+                self.cv.create_line(x0, by - 1.4 * u, x1, by - 1.4 * u, fill=U_GOLD, width=lw)
+        self.cv.create_polygon(outline, smooth=True, fill="", outline=INK, width=3, joinstyle="round")   # re-ink the edge
+        leg(1)                                                            # near leg
+        if girl and not pe:                                               # navy pleated skirt
+            sw = s * 1.5 * u * d if run else 0.0                          # hem swings with the stride
+            wy, hm = by + 4.6 * u, top + 40.4 * u + bob
+            self.poly([(ox - 8 * u, wy), (ox + 8 * u, wy), (ox + 11.8 * u + sw, hm), (ox - 11.8 * u + sw, hm)],
+                      U_NAVY, 3, 14)
+            for t in (.34, .67):
+                self.cv.create_line(ox + (-8 + 16 * t) * u, wy + 1.2 * u, ox + (-11.8 + 23.6 * t) * u + sw, hm - 1.2 * u,
+                                    width=max(1.0, 1.1 * u), fill=U_NAVY_HI)
         self.hose([(ox + d * 1 * u, by - 11 * u), (ox + d * 3 * u, by - 6 * u)], "#1c2a6b", 2, 6)   # lanyard
         self.rectp(ox + d * 3 * u - 3.2 * u, by - 6 * u, 6.4 * u, 8.5 * u, "#eaf6ff", 2, 7, .3)     # ID card
         self.cv.create_rectangle(ox + d * 3 * u - 1.8 * u, by - 4.2 * u, ox + d * 3 * u + 1.8 * u, by - 1.2 * u,
                                  fill="#3a86d4", outline="")
-        limbs(1, True)                                                    # near arm + leg
-        self.blob(ox + d * u, hy, 11.5 * u, 10.5 * u, "#f6cda4", 8, 3)    # head
-        self.blob(ox - d * .5 * u, hy - 5.5 * u, 12 * u, 6.5 * u, "#1b1b2b", 9, 2.5)   # hair
+        arm(1)                                                            # near arm
+        hx = ox + d * u
+        self.poly([(hx - 10 * u, hy - 7 * u), (hx - 4 * u, hy - 10 * u),
+                   (hx + 7 * u, hy - 9 * u), (hx + 12 * u, hy - 3 * u),
+                   (hx + 11 * u, hy + 8 * u), (hx + 5 * u, hy + 12 * u),
+                   (hx - 7 * u, hy + 10 * u), (hx - 11 * u, hy + 3 * u)],
+                  SKIN, 3, 8, .35)
+        self.poly([(hx - 11 * u, hy - 8 * u), (hx - 7 * u, hy - 13 * u),
+                   (hx + 4 * u, hy - 14 * u), (hx + 11 * u, hy - 9 * u),
+                   (hx + 9 * u, hy - 4 * u), (hx - 8 * u, hy - 3 * u)],
+                  HAIR, 3, 9, .35)
+        self.poly([(hx - d * 12 * u, hy - 1 * u), (hx - d * 9 * u, hy - 5 * u),
+                   (hx - d * 8 * u, hy + 5 * u), (hx - d * 11 * u, hy + 8 * u)],
+                  SKIN, 2, 19, .25)
+        self.blob(hx + d * 11.5 * u, hy + 3 * u, 2.3 * u, 3.2 * u, SKIN, 21, 1.5, 8, .25)
+        self.rectp(hx - d * 8.5 * u, hy + 7 * u, 4 * u, 2.2 * u, "#e99b94", 0, 20, .12)
+        if girl:                                                          # little gold hair bow
+            bx, bz = ox - d * 8 * u, hy - 6.5 * u
+            for sx in (-1, 1):
+                self.blob(bx + sx * 2.8 * u, bz, 3.2 * u, 2.1 * u, U_GOLD, 16 + sx, 2, 8, .3, sx * .5)
+            self.blob(bx, bz, 1.5 * u, 1.5 * u, U_GOLD, 18, 2, 6, .2)
         self.eye(ox + d * 3.5 * u, hy + 1 * u, .75 * u, d, 10)
         self.eye(ox + d * 8.8 * u, hy + 1.4 * u, .7 * u, d, 12)
         self.cv.create_line(ox + d * 5 * u, hy + 7 * u, ox + d * 7 * u, hy + 8.2 * u, ox + d * 9.5 * u, hy + 6.5 * u,
                             width=max(2, 2 * u), fill=INK, smooth=True, capstyle="round")
 
-    # ---- enemies (e.x/e.y = top-left of the hit box)
+    def draw_student(self, ox, top, k=1.0, face=1, mode="idle", phase=0.0, look=None):
+        d, u = (1 if face >= 0 else -1), k
+        girl, pe = look or getattr(self, "look", (0, 0))
+        grid = [[None for _ in range(16)] for _ in range(24)]
+        shirt = U_WHITE if pe else U_BLUE
+        trousers = U_ROYAL if pe else U_NAVY
+
+        def rect(x1, y1, x2, y2, color):
+            for yy in range(max(0, y1), min(24, y2)):
+                for xx in range(max(0, x1), min(16, x2)):
+                    grid[yy][xx] = color
+
+        def shape(x1, y1, x2, y2, color):
+            rect(x1, y1, x2, y2, INK)
+            rect(x1 + 1, y1 + 1, x2 - 1, y2 - 1, color)
+
+        run = mode == "run"
+        leg_step = int(math.sin(phase) * 2) if run else (1 if mode == "air" else 0)
+        arm_step = int(math.sin(phase) * 2) if run else (-3 if mode == "air" else 0)
+
+        if girl:
+            rect(2, 3, 5, 15, HAIR)
+            rect(3, 12, 5, 16, HAIR)
+        shape(4, 1, 12, 10, SKIN)
+        rect(3, 1, 12, 3, HAIR)
+        rect(4, 0, 11, 2, HAIR)
+        rect(4, 3, 11, 4, HAIR)
+        rect(6, 5, 7, 7, "#fffdf4")
+        rect(9, 5, 10, 7, "#fffdf4")
+        rect(6 + (1 if d > 0 else 0), 6, 7 + (1 if d > 0 else 0), 7, INK)
+        rect(9 + (1 if d > 0 else 0), 6, 10 + (1 if d > 0 else 0), 7, INK)
+        rect(10 if d > 0 else 5, 7, 11 if d > 0 else 6, 8, "#d88978")
+        shape(4, 9, 12, 17, shirt)
+        rect(4, 9, 6, 11, U_BLUE_HI if not pe else "#fffdf4")
+        rect(9, 9, 11, 11, U_BLUE_HI if not pe else "#fffdf4")
+        if pe:
+            rect(8, 11, 9, 15, U_ROYAL)
+            rect(9, 12, 10, 16, U_GOLD)
+        else:
+            rect(5, 13, 7, 15, U_BLUE_HI)
+            rect(5, 13, 7, 14, U_GOLD if girl else U_NAVY_HI)
+        shape(2, 10 + arm_step, 4, 14 + arm_step, U_ROYAL if pe else U_BLUE)
+        rect(2, 14 + arm_step, 4, 17 + arm_step, SKIN)
+        shape(12, 10 - arm_step, 14, 14 - arm_step, U_ROYAL if pe else U_BLUE)
+        rect(12, 14 - arm_step, 14, 17 - arm_step, SKIN)
+        if girl and not pe:
+            shape(3, 16, 13, 19, U_NAVY)
+            rect(7, 16, 8, 19, U_NAVY_HI)
+            leg_color = SKIN
+            leg_start = 18
+        else:
+            leg_color = trousers
+            leg_start = 16
+        shape(5 + leg_step, leg_start, 8 + leg_step, 22, leg_color)
+        shape(9 - leg_step, leg_start, 12 - leg_step, 22, leg_color)
+        rect(4 + leg_step, 22, 8 + leg_step, 24, "#f4f1e6")
+        rect(9 - leg_step, 22, 13 - leg_step, 24, "#f4f1e6")
+        rect(4 + leg_step, 23, 8 + leg_step, 24, "#56627a")
+        rect(9 - leg_step, 23, 13 - leg_step, 24, "#56627a")
+        rect(7, 10, 8, 12, "#eaf6ff")
+        rect(7, 12, 8, 13, "#3a86d4")
+        if girl:
+            rect(2, 1, 4, 3, U_GOLD)
+
+        cell = 2 * u
+        left, y0 = ox - 8 * cell, top
+        for row_index, row in enumerate(grid):
+            start = 0
+            while start < len(row):
+                color = row[start]
+                if color is None:
+                    start += 1
+                    continue
+                end = start + 1
+                while end < len(row) and row[end] == color:
+                    end += 1
+                self.cv.create_rectangle(left + start * cell, y0 + row_index * cell,
+                                         left + end * cell, y0 + (row_index + 1) * cell,
+                                         fill=color, outline="")
+                start = end
+
     def draw_dog(self, ex, ey, d, ph, sd):
         cx = ex + 21
         X = lambda x: cx + d * x
@@ -803,12 +1103,24 @@ class Art:
             self.cv.create_line(cx - x1, cy - y1, cx + x1, cy + y1, width=2, fill=INK, capstyle="round")
         self.blob(cx - 5, cy - 6, 3, 1.8, "#ffd9a6", sd + 1, 0, 8, 0, rot=-.6)
 
-    def draw_plane(self, ex, ey, d, sd):
+    def draw_plane(self, ex, ey, d, sd, pitch=0.0):
         cx = ex + 17
-        X = lambda x: cx + d * x
-        self.poly([(X(-17), ey + 9), (X(17), ey), (X(-5), ey + 18)], "#fffdf4", 2.5, sd, .6)
-        self.poly([(X(-5), ey + 18), (X(0), ey + 9), (X(17), ey)], "#cdd8ea", 2.5, sd + 1, .6)
-        self.cv.create_line(X(-17), ey + 9, X(0), ey + 9, width=1.5, fill=INK)
+        def point(x, y):
+            return cx + d * x, ey + y + d * x * pitch
+        self.poly([point(-17, 9), point(17, 0), point(-5, 18)], "#fffdf4", 2.5, sd, .6)
+        self.poly([point(-5, 18), point(0, 9), point(17, 0)], "#cdd8ea", 2.5, sd + 1, .6)
+        self.cv.create_line(*point(-17, 9), *point(0, 9), width=1.5, fill=INK)
+
+    def draw_plane_trail(self, ex, ey, d, pitch):
+        cx, base_y = ex + 17, ey + 9
+        scale = self.cv.view_scale
+        for i in range(4):
+            x = cx - d * (23 + i * 8)
+            end_x = x - d * 5
+            y = base_y + d * (x - cx) * pitch
+            end_y = base_y + d * (end_x - cx) * pitch
+            self.cv.create_line(x, y, end_x, end_y, fill="#b9ad96", width=1,
+                                dash=(max(1, round(2 * scale)), max(1, round(3 * scale))))
 
     def draw_janitor(self, ex, ey, d, ph, sd):
         cx = ex + 17
@@ -987,36 +1299,47 @@ class Game(Art):
         self.root = tk.Tk()
         self.root.title("BEAT THE BELL")
         self.root.resizable(False, False)
+        self.fullscreen = False
         self.cv = Cv(self.root, width=W, height=H, highlightthickness=0, bg="#000")
-        self.cv.pack()
+        self.cv.configure_view(W, H)
+        self.cv.pack(anchor="center")
+        self.root.configure(bg="#000")
+        self.root.geometry("%dx%d" % (W, H))
         self.keys, self.pressed, self.rel = set(), set(), {}
         self.vk, self.vk_pad = set(), set()               # virtual keys: mouse/touch and gamepad
         self.root.bind("<KeyPress>", self.kd)
         self.root.bind("<KeyRelease>", self.ku)
         self.cv.bind("<ButtonPress-1>", self.mouse_down)
         self.root.bind("<ButtonRelease-1>", self.mouse_up)
+        self.root.bind("<Configure>", self.resize_fullscreen)
         self.tiles = {}
         self.tick = 0
         self.build_film()
         self.rng = random.Random(7)
         self.stars = [(self.rng.randint(0, W), self.rng.randint(0, 230)) for _ in range(45)]
         self.data = self.load_data()
+        self.look = self.read_look()                      # chosen uniform: (girl 0/1, pe 0/1)
         self.diff = self.data.get("diff", 1) % len(DIFFS)
         self.sel = 0                                      # level chosen on the title screen
         self.state, self.tick, self.simt, self.score, self.lives, self.level = "loading", 0, 0, 0, 3, 0
         self.last, self.acc = time.perf_counter(), 0.0
         self.fade, self.fade_dir, self.fade_cb, self.shake = 0.0, 0, None, 0
         self.snd, self.pad, self.mus, self.secs, self.ncoins = Sound(), None, None, 99, 0
+        self.heartbeat_at = 0.0
+        self.heartbeat_active = False
+        self.slip_t, self.slip_cd, self.slip_dir = 0, 0, 1
         self.newbest = False
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.toggle_fullscreen()
         self.loop()
 
     def quit(self):
         self.write_data()
+        self.snd.stop_heartbeat()
         self.snd.close()
         self.root.destroy()
 
-    # ---- save file (best score, unlocked levels, difficulty)
+    # ---- save file (best score, unlocked levels, difficulty, chosen uniform)
     def load_data(self):
         try:
             with open(SAVE_FILE) as f:
@@ -1025,8 +1348,16 @@ class Game(Art):
         except Exception:
             return {}
 
+    def read_look(self):
+        try:
+            g, p = self.data.get("look", (0, 0))
+            return int(g) % 2, int(p) % 2
+        except Exception:
+            return 0, 0
+
     def write_data(self):
         self.data["diff"] = self.diff
+        self.data["look"] = list(self.look)
         try:
             with open(SAVE_FILE, "w") as f:
                 json.dump(self.data, f)
@@ -1053,7 +1384,8 @@ class Game(Art):
 
     def mouse_down(self, e):                              # touch-friendly: left quarter = left, next = right, right half = run+jump
         if self.state == "play":
-            self.vk = {"left"} if e.x < W * .25 else {"right"} if e.x < W * .5 else {"right", "space"}
+            lx, _ = self.cv.logical_point(e.x, e.y)
+            self.vk = {"left"} if lx < W * .25 else {"right"} if lx < W * .5 else {"right", "space"}
             if "space" in self.vk:
                 self.pressed.add("space")
         else:
@@ -1070,6 +1402,32 @@ class Game(Art):
     def held(self, *ks): return any(k in self.keys or k in self.vk or k in self.vk_pad for k in ks)
     def tap(self, *ks): return any(k in self.pressed for k in ks)
 
+    def toggle_fullscreen(self):
+        self.fullscreen = not self.fullscreen
+        self.root.attributes("-fullscreen", self.fullscreen)
+        self.root.update_idletasks()
+        if self.fullscreen:
+            sw = self.root.winfo_screenwidth()
+            sh = self.root.winfo_screenheight()
+            self.cv.configure(width=sw, height=sh)
+            self.cv.configure_view(sw, sh)
+            self.cv.pack_configure(anchor="center", fill="both", expand=True)
+        else:
+            self.root.geometry("%dx%d" % (W, H))
+            self.cv.configure(width=W, height=H)
+            self.cv.configure_view(W, H)
+            self.cv.pack_configure(anchor="center", fill="none", expand=False)
+
+    def resize_fullscreen(self, event=None):
+        if not self.fullscreen:
+            return
+        self.root.update_idletasks()
+        sw = self.root.winfo_width()
+        sh = self.root.winfo_height()
+        if sw > 1 and sh > 1:
+            self.cv.configure(width=sw, height=sh)
+            self.cv.configure_view(sw, sh)
+
     # ---- level setup
     def new_game(self, start=0):
         self.score, self.ncoins, self.newbest = 0, 0, False
@@ -1083,20 +1441,28 @@ class Game(Art):
         self.ground = [(a, GY, b - a) for a, b in L["ground"]]
         self.plats = list(L["plats"])
         self.solid4 = [(x, y, w, None) for x, y, w in self.ground + self.plats]
-        dims = dict(dog=(42, 27), pigeon=(34, 20), ball=(30, 30), plane=(34, 18), janitor=(34, 54), principal=(40, 64))
-        speeds = dict(ball=2.2, dog=1.4, janitor=1.0, principal=1.6)
+        dims = dict(dog=(42, 27), student=(34, 46), pigeon=(34, 20), ball=(30, 30),
+                    plane=(34, 18), janitor=(34, 54), principal=(40, 64))
+        speeds = dict(ball=2.2, dog=1.4, student=1.5, janitor=1.0, principal=1.6)
         self.en = []
         for k, x, lo, hi, y in L["en"]:
             w, h = dims[k]
             yy = GY - h if y is None else y
             spd = speeds.get(k, 1.8) * D["spd"]
+            plane_state = {}
+            if k == "plane":
+                phase = random.random() * 2 * math.pi
+                center = yy - math.sin(phase) * 10 - math.sin(phase * .43 + phase) * 2.5
+                plane_state = dict(flight_t=0, flight_phase=phase, flight_center=center, pitch=0.0)
             self.en.append(NS(k=k, x=x, y=yy, by=yy, w=w, h=h, lo=lo, hi=hi, vx=spd * random.choice((1, -1)),
-                              alive=True, hp=3 if k == "principal" else 1, flash=0, cd=random.randint(60, 150)))
+                              alive=True, hp=3 if k == "principal" else 1, flash=0, cd=random.randint(60, 150),
+                              **plane_state))
         self.dyn = [NS(kind=k, x=x, y=y, x0=x, y0=y, w=w, rng=r, spd=sp, dx=0, dy=0, d=1, st="idle", t=0, vy=0)
                     for k, x, y, w, r, sp in L.get("mov", [])]          # moving / falling platforms
         self.coins = [[x, y, True] for x, y in L["coins"]]
         self.cups = [[x, y, True] for x, y in L["cups"]]
         self.pw = [[x, y, kind, True] for x, y, kind in L.get("pw", [])]  # power-ups: umbrella / spring shoes
+        self.slip_t, self.slip_cd, self.slip_dir = 0, 0, 1
         self.idc = [L["id"][0], L["id"][1], True]
         self.has_id, self.door = False, L["len"] - 110
         self.p = NS(x=40, y=GY - 46, w=26, h=46, vx=0, vy=0, face=1, ground=False, inv=0, inv2=0, coy=0,
@@ -1167,9 +1533,84 @@ class Game(Art):
     def to_title(self):
         self.state = "title"
 
+    # ---- wardrobe: pick one of the RTU uniforms (opened from the title screen with C)
+    def to_custom(self):
+        self.cpick = LOOKS.index(LOOK_BY[self.look])
+        self.state = "customize"
+
+    def draw_customize(self):
+        self.level = 0
+        self.sky(self.tick * 0.5 % 600)
+        self.R(0, GY, W, H - GY, "#bf8a52")
+        self.R(0, GY, W, 14, "#d9a86a")
+        self.cv.create_line(0, GY, W, GY, width=5, fill=INK)
+        info, cx = LOOKS[self.cpick], 535
+        self.draw_student(165, GY - 140 + math.sin(self.tick / 12) * 4, 3.0, 1, "idle", look=info["look"])
+        self.card(300, 60, 470, 300)
+        self.T(cx, 84, "CHOOSE YOUR UNIFORM", 14, "#ffd23f", "n")
+        self.T(cx, 122, "< %s >" % info["name"], 16, "#ffffff", "n")
+        self.T(cx, 152, info["who"], 14, "#ff8a94" if info["look"][0] else "#5aa9ff", "n")
+        self.T(cx, 186, info["parts"], 12, "#ffffff", "n")
+        self.T(cx, 212, info["trim"], 10, "#f3e6c8", "n")
+        for i in range(len(LOOKS)):                                        # page dots
+            x, on = cx + (i - (len(LOOKS) - 1) / 2) * 24, i == self.cpick
+            self.cv.create_oval(x - 6, 240, x + 6, 252, fill="#ffd23f" if on else "#4a3326", outline=INK, width=2)
+        self.T(cx, 268, "IN-GAME SIZE", 10, "#f3e6c8", "n")
+        self.cv.create_line(cx - 70, 329, cx + 70, 329, width=3, fill=INK)
+        self.draw_student(cx, 283, 1.0, 1, "run", self.tick / 3.5, look=info["look"])
+        self.T(cx, 372, "ARROWS CHANGE  ENTER SAVE  ESC BACK", 10, "#f3e6c8", "n")
+
     def to_win(self):
         self.finish()
         self.state = "win"
+
+    def to_cutscene(self):
+        self.cut_t = 0
+        self.state = "cutscene"
+        self.snd.stop_ambient()
+        self.snd.play("celebrate")
+
+    def draw_cutscene(self):
+        self.cut_t = getattr(self, "cut_t", 0) + 1
+        self.R(0, 0, W, H, "#d8c89f")
+        self.R(0, 0, W, 42, "#f0e2bd")
+        self.R(0, 42, W, 10, "#b38a55")
+        for x in (24, 716):
+            self.cv.create_rectangle(x, 78, x + 60, 198, fill="#83b5c5", outline="#6b4a32", width=5)
+            self.cv.create_line(x + 30, 80, x + 30, 196, fill="#6b4a32", width=3)
+            self.cv.create_line(x + 2, 137, x + 58, 137, fill="#6b4a32", width=3)
+
+        self.cv.create_rectangle(112, 62, 688, 282, fill="#704a2e", outline=INK, width=5)
+        self.cv.create_rectangle(126, 76, 674, 260, fill="#244b3a", outline="#b98a55", width=4)
+        self.cv.create_rectangle(126, 260, 674, 275, fill="#9b7045", outline=INK, width=2)
+        self.cv.create_text(400, 100, text="CLASSROOM 101", font=(FONT, 18, "bold"), fill="#f3edcb")
+        self.cv.create_text(185, 143, text="WELCOME!", font=(FONT, 12, "bold"), fill="#e8e1bd")
+        self.cv.create_line(158, 158, 300, 158, fill="#e8e1bd", width=2)
+        self.cv.create_text(570, 148, text="A + B = ?", font=(FONT, 12, "bold"), fill="#f0d998")
+        self.cv.create_line(153, 212, 213, 212, fill="#d8e2c5", width=2)
+        self.cv.create_line(168, 224, 272, 224, fill="#d8e2c5", width=2)
+        self.cv.create_oval(612, 188, 637, 213, outline="#e8e1bd", width=2)
+        self.cv.create_line(624, 200, 637, 188, fill="#e8e1bd", width=2)
+        self.R(0, 330, W, 150, "#9a704a")
+        self.R(0, 330, W, 10, "#61442f")
+        for x in (58, 556):
+            self.cv.create_rectangle(x, 348, x + 184, 365, fill="#805632", outline=INK, width=3)
+            self.cv.create_rectangle(x + 14, 365, x + 24, 419, fill="#583d2b", outline=INK, width=2)
+            self.cv.create_rectangle(x + 160, 365, x + 170, 419, fill="#583d2b", outline=INK, width=2)
+            self.cv.create_rectangle(x + 54, 323, x + 130, 346, fill="#875d39", outline=INK, width=2)
+        self.cv.create_rectangle(364, 385, 436, 410, fill="#805632", outline=INK, width=3)
+        cheer = "air" if (self.cut_t // 18) % 2 else "run"
+        bob = abs(math.sin(self.cut_t / 10)) * 5
+        look = getattr(self, "look", (0, 0))
+        self.draw_student(400, GY - 104 - bob, 2.15, 1, cheer, self.cut_t / 5, look)
+        for i in range(18):
+            x = (i * 83 + self.cut_t * (i % 3 + 1)) % (W + 40) - 20
+            y = 70 + (i * 47 + self.cut_t * 2) % 300
+            col = ("#ffd23f", "#ff8a94", "#7be06f", "#5aa9ff")[i % 4]
+            self.cv.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=col, outline="")
+        self.panel([("YOU MADE IT INSIDE!", 22, "#7be06f"),
+                    ("The student is finally safe.", 13, "#fff"),
+                    ("PRESS ENTER", 13, "#5aa9ff")], top=12)
 
     def draw_fade(self):
         if self.fade_dir:
@@ -1196,13 +1637,29 @@ class Game(Art):
         if self.fade_dir > 0:
             self.pressed.clear()                          # ignore input while the screen is closing
         st, steps = self.state, 0
+        if self.tap("f11"):
+            self.toggle_fullscreen()
+        if self.tap("escape"):
+            if st == "play":
+                self.state = "pause"
+            elif st == "pause":
+                pass
+            elif st == "help":
+                self.state = "title"
+            elif st in ("intro", "clear", "cutscene", "over", "win"):
+                self.snd.stop_ambient()
+                self.go(self.to_title)
+            elif self.fullscreen:
+                self.toggle_fullscreen()
         if self.tap("m"):
             self.snd.toggle_music()
         if self.tap("n"):
             self.snd.toggle_sfx()
+        self.update_heartbeat(now)
         self.pressed -= {"m", "n"}
-        mus = {"title": ("music", MENU_MUSIC_VOL), "intro": ("music", MENU_MUSIC_VOL),
-               "play": ("music", PLAY_MUSIC_VOL), "pause": ("music", PLAY_MUSIC_VOL),
+        play_track = None if self.lives == 1 and self.snd.sfx_on else "music"
+        mus = {"title": ("music", MENU_MUSIC_VOL), "intro": ("music", MENU_MUSIC_VOL), "customize": ("music", MENU_MUSIC_VOL),
+               "play": (play_track, PLAY_MUSIC_VOL), "pause": ("music", PLAY_MUSIC_VOL),
                "win": ("win", WIN_MUSIC_VOL)}.get(st, (None, 0))
         if mus != self.mus:                               # quiet on menus, quieter in levels
             self.mus = mus
@@ -1217,9 +1674,13 @@ class Game(Art):
             self.draw_title()
             top = min(self.data.get("unlocked", 0), len(LEVELS) - 1)
             self.sel = min(self.sel, top)
+            if self.tap("h"):
+                self.state = "help"
             if self.tap("d"):
                 self.diff = (self.diff + 1) % len(DIFFS)
                 self.write_data()
+            if self.tap("c"):
+                self.go(self.to_custom)
             if self.tap("left"):
                 self.sel = max(0, self.sel - 1)
             if self.tap("right"):
@@ -1228,6 +1689,36 @@ class Game(Art):
                 self.snd.play("start")
                 lv = self.sel
                 self.go(lambda: self.new_game(lv))
+        elif st == "help":
+            self.draw_title()
+            self.panel([
+                ("HOW TO PLAY", 22, "#ffd23f"),
+                ("A / D or LEFT / RIGHT  -  Move", 13, "#fff"),
+                ("SPACE / UP / W  -  Jump (hold for a higher jump)", 13, "#fff"),
+                ("Stomp enemies from above to clear your path.", 13, "#fff"),
+                ("Find your ID, then reach ROOM 101 before the bell.", 13, "#fff"),
+                ("P or ESC  -  Pause   |   B on pause screen  -  Menu", 13, "#fff"),
+                ("M  -  Music   |   N  -  Sound effects", 13, "#fff"),
+                ("D  -  Difficulty   |   C  -  Uniform", 13, "#fff"),
+                ("Press H, ENTER, or ESC to close this guide.", 13, "#5aa9ff"),
+            ])
+            if self.tap("h", "return", "escape"):
+                self.state = "title"
+        elif st == "customize":
+            self.draw_customize()
+            if self.tap("left", "a"):
+                self.cpick = (self.cpick - 1) % len(LOOKS)
+                self.snd.play("coin")
+            if self.tap("right", "d"):
+                self.cpick = (self.cpick + 1) % len(LOOKS)
+                self.snd.play("coin")
+            if self.tap("return"):                        # save the choice
+                self.look = LOOKS[self.cpick]["look"]
+                self.write_data()
+                self.snd.play("start")
+                self.go(self.to_title)
+            elif self.tap("escape"):                      # leave without changing anything
+                self.go(self.to_title)
         elif st == "intro":
             self.st += 1
             self.draw_world()
@@ -1254,16 +1745,26 @@ class Game(Art):
         elif st == "pause":
             self.acc = 0.0
             self.draw_world()
-            self.panel([("PAUSED", 28, "#ffd23f"), ("Press P to continue", 14, "#fff")])
+            self.panel([("PAUSED", 28, "#ffd23f"), ("Press P to continue", 14, "#fff"),
+                        ("M - MUSIC OFF" if self.snd.music_on else "M - MUSIC ON", 11, "#7be06f"),
+                        ("N - SFX OFF" if self.snd.sfx_on else "N - SFX ON", 11, "#5aa9ff"),
+                        ("B - BACK TO MENU", 11, "#ff8a94")])
             if self.tap("p"):
                 self.state = "play"
+            if self.tap("b"):
+                self.snd.stop_ambient()
+                self.go(self.to_title)
         elif st == "clear":
             self.draw_world()
             self.panel([("YOU MADE IT IN TIME!", 22, "#7be06f"), ("Time bonus: +%d" % self.bonus, 14, "#fff"),
                         ("Teacher: \"Okay, sit down.\"", 13, "#fff"), ("PRESS ENTER", 14, "#5aa9ff")])
             if self.tap("return"):
                 nxt = self.level + 1
-                self.go((lambda: self.load(nxt)) if nxt < len(LEVELS) else self.to_win)
+                self.go((lambda: self.load(nxt)) if nxt < len(LEVELS) else self.to_cutscene)
+        elif st == "cutscene":
+            self.draw_cutscene()
+            if self.tap("return") or getattr(self, "cut_t", 0) > 420:
+                self.go(self.to_win)
         elif st == "over":
             self.draw_world()
             lines = [("LATE SLIP ISSUED!", 26, "#e8505b"), ("Teacher: \"Detention. Again.\"", 13, "#fff"),
@@ -1283,11 +1784,31 @@ class Game(Art):
             self.panel(lines + [("PRESS ENTER", 14, "#5aa9ff")])
             if self.tap("return"):
                 self.go(self.to_title)
+        self.update_heartbeat(now)
         self.draw_film()
+        if self.state == "play" and self.lives == 1:
+            self.draw_heartbeat_effect()
         self.draw_fade()
         if not (st == "play" and steps == 0):             # keep a jump tap alive if no physics step ran this frame
             self.pressed.clear()
-        self.root.after(16, self.loop)
+        frame_ms = (time.perf_counter() - now) * 1000
+        self.root.after(max(1, round(1000 / 60 - frame_ms)), self.loop)
+
+    def update_heartbeat(self, now):
+        active = self.state == "play" and self.lives == 1 and self.snd.sfx_on
+        self.snd.set_low_health(active)
+        if not active:
+            if self.heartbeat_active:
+                self.snd.stop_heartbeat()
+            self.heartbeat_active = False
+            self.heartbeat_at = 0.0
+            return
+        if not self.heartbeat_active:
+            self.heartbeat_at = 0.0
+        self.heartbeat_active = True
+        if now >= self.heartbeat_at:
+            self.snd.play("heartbeat")
+            self.heartbeat_at = now + 20.0
 
     # ---- moving / falling platforms
     def step_dyn(self):
@@ -1329,10 +1850,13 @@ class Game(Art):
         self.boost = max(0, self.boost - DT)
         self.dj_t = max(0, self.dj_t - DT)
         self.tt = max(0, self.tt - DT)
+        self.slip_t = max(0, self.slip_t - 1)
+        self.slip_cd = max(0, self.slip_cd - 1)
         p.inv, p.inv2, self.nocd = max(0, p.inv - 1), max(0, p.inv2 - 1), max(0, self.nocd - 1)
         self.step_dyn()
         ax = int(self.held("right", "d")) - int(self.held("left", "a"))
-        p.vx = ax * SPEED * (BOOST if self.boost > 0 else 1)
+        p.vx = (self.slip_dir * SPEED * 1.7 if self.slip_t > 0
+                else ax * SPEED * (BOOST if self.boost > 0 else 1))
         if ax:
             p.face = ax
         if self.tap("space", "up", "w"):
@@ -1374,22 +1898,32 @@ class Game(Art):
             if not e.alive:
                 continue
             e.flash = max(0, e.flash - 1)
+            if e.flash > 0:
+                continue                                  # dizzy enemies stop completely
             e.x += e.vx
             if e.x < e.lo:
                 e.x, e.vx = e.lo, abs(e.vx)
             if e.x > e.hi:
                 e.x, e.vx = e.hi, -abs(e.vx)
-            if e.k in ("pigeon", "plane"):
+            if e.k == "pigeon":
                 e.y = e.by + math.sin(self.simt / 18 + e.x / 60) * 28
-            if e.flash > 0:
-                continue                                  # stunned bosses can't be hit or hurt you
+            elif e.k == "plane":
+                e.flight_t += 1
+                phase = e.flight_t / 84 + e.flight_phase
+                old_y = e.y
+                e.y = e.flight_center + math.sin(phase) * 10 + math.sin(phase * .43 + e.flight_phase) * 2.5
+                e.pitch = max(-.32, min(.32, (e.y - old_y) / e.vx * 2.0))
             if p.x < e.x + e.w and p.x + p.w > e.x and p.y < e.y + e.h and p.y + p.h > e.y:
                 if p.vy > 0 and p.y + p.h - p.vy <= e.y + 12:
                     e.hp -= 1
                     p.vy = STOMP_BOUNCE
                     self.puff(e.x + e.w / 2, e.y, "#ffffff")
                     self.snd.play("stomp")
-                    if e.hp > 0:                          # boss survives: stun + faster
+                    if e.k in ("student", "janitor"):
+                        e.flash = 90
+                        self.score += STOMP_SCORE
+                        self.say("Dizzy! Give them a moment.", 1.4)
+                    elif e.hp > 0:                        # boss survives: stun + faster
                         e.flash = 45
                         e.vx = math.copysign(abs(e.vx) + .5, e.vx)
                         self.score += 100
@@ -1412,8 +1946,8 @@ class Game(Art):
                     else:
                         self.hurt(e.k)
                         return
-        for e in self.en:                                 # pigeons and paper planes drop things on you
-            if e.alive and e.k in ("pigeon", "plane"):
+        for e in self.en:                                 # pigeons drop things on you
+            if e.alive and e.k == "pigeon":
                 e.cd -= 1
                 if e.cd <= 0:
                     e.cd = random.randint(110, 200)
@@ -1433,16 +1967,26 @@ class Game(Art):
                     self.snd.play("splash")
                     self.say("SPLAT! %s... -2 sec" % ("Pigeon poop" if d[3] == "pigeon" else "Spit wad"), 1.6)
         self.drops = [d for d in self.drops if d[1] < GY + 6]
-        for x, w in L["pud"]:                             # puddles cost time (umbrella = dry socks)
-            if p.inv2 <= 0 and p.x + p.w > x and p.x < x + w and p.y + p.h >= GY - 6:
-                p.vy, p.inv2 = -6, 40
-                self.puff(p.x + 12, GY - 6, "#4aa8ff")
-                self.snd.play("splash")
-                if self.shield:
-                    self.say("Umbrella! Socks stay dry!", 1.6)
-                else:
-                    self.tl -= PUDDLE_COST
-                    self.say("SPLASH! Wet socks... -3 sec", 1.6)
+        if self.level == 2:
+            for x, w in L.get("slip", []):
+                if (self.slip_cd <= 0 and p.x + p.w > x and p.x < x + w
+                        and p.ground and p.y + p.h >= GY - 6):
+                    self.slip_t, self.slip_cd, self.slip_dir = 42, 90, p.face
+                    self.puff(p.x + 12, GY - 6, "#ffd23f", 6)
+                    self.snd.play("splash")
+                    self.say("SLIPPERY! You're sliding!", 1.3)
+                    break
+        else:
+            for x, w in L["pud"]:                         # puddles cost time (umbrella = dry socks)
+                if p.inv2 <= 0 and p.x + p.w > x and p.x < x + w and p.y + p.h >= GY - 6:
+                    p.vy, p.inv2 = -6, 40
+                    self.puff(p.x + 12, GY - 6, "#4aa8ff")
+                    self.snd.play("splash")
+                    if self.shield:
+                        self.say("Umbrella! Socks stay dry!", 1.6)
+                    else:
+                        self.tl -= PUDDLE_COST
+                        self.say("SPLASH! Wet socks... -3 sec", 1.6)
         for c in self.coins:
             if c[2] and abs(c[0] + 12 - p.x - 13) < 24 and abs(c[1] + 12 - p.y - 23) < 34:
                 c[2] = False
@@ -1547,12 +2091,19 @@ class Game(Art):
     def T(self, x, y, t, size=14, col="#fff", anchor="nw"):          # pixel-font lettering
         self.cv.create_image(x, y, image=self.pixel_text(str(t), size, col), anchor=anchor)
 
-    def panel(self, lines):
-        self.card(150, 110, 500, 250)
-        y = 135
+    def panel(self, lines, top=None):
+        pad = 16
+        h = pad * 2 + sum(size + 8 for _, size, _ in lines)
+        text_w = max((len(text) * 6 * max(2, round(size / 8))
+                      for text, size, _ in lines), default=0)
+        w = min(W - 32, max(260, text_w + 36))
+        x = (W - w) / 2
+        y = (H - h) / 2 if top is None else top
+        self.card(x, y, w, h)
+        y += pad
         for t, size, col in lines:
-            self.T(400, y, t, size, col, "n")
-            y += size + 22
+            self.T(W / 2, y, t, size, col, "n")
+            y += size + 8
 
     def store(self, hx):
         g = GY
@@ -1744,29 +2295,57 @@ class Game(Art):
 
     def draw_enemy(self, e, ex, ey):
         d, sd, ph, k = (-1 if e.vx < 0 else 1), int(e.lo) % 97, e.x / 7, e.k
+        student_top = ey
         if k == "dog":
             self.draw_dog(ex, ey, d, ph, sd)
+        elif k == "student":
+            look = (1 if sd % 2 else 0, 0)
+            scale = .72
+            student_top = ey + e.h - 48 * scale
+            self.draw_student(ex + 17, student_top, scale, d, "run", ph, look)
         elif k == "pigeon":
             self.draw_bird(ex, ey, d, sd)
         elif k == "ball":
             self.draw_ball(ex, ey, sd)
         elif k == "plane":
-            self.draw_plane(ex, ey, d, sd)
+            self.draw_plane(ex, ey, d, sd, e.pitch)
         elif k == "janitor":
             self.draw_janitor(ex, ey, d, ph, sd)
         else:
             self.draw_principal(ex, ey, d, ph, sd)
             for i in range(e.hp):
                 self.draw_heart(ex + 20 + (i - (e.hp - 1) / 2) * 19, ey - 13, .75)
+        if e.flash > 0 and k in ("student", "janitor"):
+            cx = ex + e.w / 2
+            cy = student_top - 7 if k == "student" else ey - 10
+            for i in range(3):
+                angle = self.tick / 8 + i * math.pi * 2 / 3
+                sx, sy = cx + math.cos(angle) * 12, cy + math.sin(angle) * 7
+                self.cv.create_oval(sx - 3, sy - 3, sx + 3, sy + 3,
+                                    fill="#ffd23f", outline=INK, width=1)
+            self.cv.create_line(cx - 9, cy + 6, cx - 3, cy + 11,
+                                cx + 3, cy + 6, cx + 9, cy + 11,
+                                width=2, fill="#7be06f", smooth=True)
 
     def draw_world(self):
         cam, p = self.cam, self.p
         self.sky(cam)
         self.ground_art(cam)
-        for x, w in self.L["pud"]:
-            if -w < x - cam < W:
-                self.blob(x - cam + w / 2, GY - 2.5, w / 2, 4.6, "#6ab8f0", int(x) % 90, 2.5, 10, .6)
-                self.blob(x - cam + 14, GY - 3.6, 7, 1.3, "#d6efff", int(x) % 90 + 1, 0, 8, 0)
+        if self.level == 2:
+            for x, w in self.L.get("slip", []):
+                sx = x + w / 2 - cam
+                if -24 < sx < W + 24:
+                    self.cv.create_line(sx, GY - 5, sx, GY - 13, fill="#70421f", width=3)
+                    self.cv.create_polygon(sx - 14, GY - 12, sx, GY - 40, sx + 14, GY - 12,
+                                           fill="#ffd23f", outline=INK, width=2)
+                    self.cv.create_text(sx, GY - 23, text="!", font=(FONT, 12, "bold"), fill=INK)
+                    self.cv.create_line(sx - 24, GY - 3, sx - 17, GY - 7, fill="#f3e5c4", width=2)
+                    self.cv.create_line(sx + 17, GY - 7, sx + 24, GY - 3, fill="#f3e5c4", width=2)
+        else:
+            for x, w in self.L["pud"]:
+                if -w < x - cam < W:
+                    self.blob(x - cam + w / 2, GY - 2.5, w / 2, 4.6, "#6ab8f0", int(x) % 90, 2.5, 10, .6)
+                    self.blob(x - cam + 14, GY - 3.6, 7, 1.3, "#d6efff", int(x) % 90 + 1, 0, 8, 0)
         d = self.door - cam                                            # Room 101 door
         if -90 < d < W:
             self.rectp(d, GY - 110, 70, 110, "#9a5a2e", 4, 81, .8)
@@ -1795,7 +2374,10 @@ class Game(Art):
                 continue
             if e.flash > 0 and (self.tick // 3) % 2:                   # stunned boss blinks
                 continue
-            self.draw_enemy(e, e.x - cam, e.y)
+            ex = e.x - cam
+            if e.k == "plane":
+                self.draw_plane_trail(ex, e.y, -1 if e.vx < 0 else 1, e.pitch)
+            self.draw_enemy(e, ex, e.y)
         for dx, dy, vy, kind in self.drops:
             if -10 < dx - cam < W + 10:
                 self.blob(dx - cam, dy, 4, 5.5, "#f4f4f4" if kind == "pigeon" else "#cdd8ea", int(dx) % 50, 2, 8, .3)
@@ -1813,27 +2395,38 @@ class Game(Art):
             self.shake -= 1
         self.hud()
 
+    def draw_heartbeat_effect(self):
+        phase = (self.tick % 72) / 72
+        first = max(0, 1 - abs(phase - .08) / .08)
+        second = .65 * max(0, 1 - abs(phase - .24) / .08)
+        pulse = max(first, second)
+        color = "#%02x%02x%02x" % (105 + int(120 * pulse), 18 + int(20 * pulse), 28 + int(24 * pulse))
+        self.cv.create_rectangle(4, 4, W - 4, H - 4, fill="", outline=color, width=3 + int(4 * pulse))
+
     def hud(self):
-        self.T(12, 6, "EXCUSES", 10, "#ffd23f")
+        self.T(12, 5, "LIVES", 9, "#ffd23f")
         for i in range(max(0, self.lives)):
-            self.draw_heart(24 + i * 30, 36, 1.2)
-        self.draw_coin(22, 70, self.tick / 10, 9)
-        self.T(40, 60, "x %d  [%d to 1UP]" % (self.ncoins, 25 - self.ncoins % 25), 12, "#ffd23f")
-        y = 88
+            self.draw_heart(27 + i * 25, 45, 1.0)
+        self.draw_coin(20, 88, self.tick / 10, 7)
+        self.T(38, 79, "COINS: %d" % self.ncoins, 9, "#ffd23f")
+        self.T(38, 99, "NEXT LIFE: %d" % (25 - self.ncoins % 25), 9, "#ffd23f")
+        y = 126
         if self.shield:
             self.T(12, y, "UMBRELLA READY", 10, "#ff8a94")
             y += 16
         if self.dj_t > 0:
             self.T(12, y, "SPRING SHOES %ds" % math.ceil(self.dj_t), 10, "#7be06f")
-        self.T(W - 12, 8, "SCORE %06d" % self.score, 14, "#fff", "ne")
+        self.T(W - 12, 5, "SCORE %06d" % self.score, 10, "#fff", "ne")
         left = max(0, math.ceil(self.tl))
         low = self.tl < 10 and (self.tick // 15) % 2
-        self.T(W / 2, 4, "BELL %d:%02d" % (left // 60, left % 60), 22, "#ff5a5a" if low else "#ffd23f", "n")
-        self.T(W / 2, 36, "LV%d %s [%s]" % (self.level + 1, self.L["name"], DIFFS[self.diff]["name"]), 10, "#f3e6c8", "n")
-        self.draw_idcard(W - 168, 28, .9)
-        self.T(W - 120, 38, "ID OK" if self.has_id else "NO ID", 12, "#7be06f" if self.has_id else "#ff5a5a")
+        self.T(W / 2, 5, "BELL %d:%02d" % (left // 60, left % 60), 18, "#ff5a5a" if low else "#ffd23f", "n")
+        self.T(W / 2, 42, "LV%d %s [%s]" % (self.level + 1, self.L["name"], DIFFS[self.diff]["name"]), 9, "#f3e6c8", "n")
+        self.draw_idcard(W - 172, 40, .75)
+        self.T(W - 132, 51, "ID OK" if self.has_id else "NO ID", 9,
+               "#7be06f" if self.has_id else "#ff5a5a", "w")
         if not self.snd.music_on or not self.snd.sfx_on:
-            self.T(W - 12, 62, "MUSIC OFF" if not self.snd.music_on else "SFX OFF", 9, "#cfc4a8", "ne")
+            self.T(W - 12, 78, "MUSIC OFF" if not self.snd.music_on else "SFX OFF", 8, "#cfc4a8", "ne")
+        self.T(W - 12, 99, "ESC MENU", 8, "#cfc4a8", "ne")
         if self.tt > 0:
             msg = self.toast
             w = len(msg) * 12 + 36
@@ -1866,11 +2459,12 @@ class Game(Art):
         self.T(W - 12, 8, "BEST %06d" % self.data.get("best", 0), 10, "#7be06f", "ne")
         if (self.tick // 25) % 2:                                    # 1) the main action
             self.T(cx, 206, "PRESS ENTER TO START", 22, "#7be06f", "n")
-        self.card(cx - 200, 258, 400, 84)                            # 2) small options box
+        self.card(cx - 200, 258, 400, 112)                           # 2) small options box
         self.T(cx, 272, "DIFFICULTY: %s  (D)" % DIFFS[self.diff]["name"], 12, "#ffd23f", "n")
         name = "LEVEL %d - %s" % (self.sel + 1, LEVELS[self.sel]["name"])
         self.T(cx, 302, ("< %s >" % name) if top else name, 12, "#ffd23f", "n")
-        self.T(cx, 358, "A/D MOVE   SPACE JUMP   P PAUSE   M MUSIC", 10, "#f3e6c8", "n")   # 3) quiet hint line
+        self.T(cx, 332, "OUTFIT: %s  (C)" % LOOK_BY[self.look]["short"], 12, "#ffd23f", "n")
+        self.T(cx, 380, "H GUIDE   A/D MOVE   SPACE JUMP   P PAUSE   F11 FULL", 10, "#f3e6c8", "n")
 
 
 if __name__ == "__main__":
