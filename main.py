@@ -20,6 +20,7 @@ Sounds:   put your own .wav files in a "sounds" folder next to this script. They
 import tkinter as tk
 import math, random, time, os, sys, struct, wave, tempfile, shutil, subprocess, json, threading
 from types import SimpleNamespace as NS
+from functools import lru_cache
 
 W, H, GY = 800, 480, 400            # window width/height, ground height
 FONT = "Courier New"
@@ -32,6 +33,11 @@ GRAV, MAX_FALL, COYOTE = 0.62, 14, 0.1       # gravity, terminal velocity, coyot
 SHORT_HOP, STOMP_BOUNCE = -4.5, -9.5         # released-early jump cap, bounce after a stomp
 PUDDLE_COST, STOMP_SCORE = 3, 100            # seconds lost in a puddle, points per stomp
 DROP_COST = 2                                # seconds lost when something drops on you
+JUMP_BUFFER = .1                             # a jump pressed up to this long (s) before landing still counts
+KEY_RELEASE_DELAY = 30 if sys.platform.startswith("linux") else 8   # ms before a released key stops counting (X11 auto-repeat fakes
+                                             # release+press pairs; elsewhere a short delay is plenty and keeps movement snappy)
+SNAP_DIST = 80                               # px: a bigger jump between two physics steps (respawn...) is never blended
+ADAPTIVE_FX = True                           # slow machine / big screen: shed film grain, then vignette, to hold 60 fps
 SFX_VOL, AMB_VOL = .35, .25                   # built-in (synthesised) sound effects / ambient sounds volume (0 to 1)
                                              # your own .wav files in sounds/ are NOT affected: they always play at full volume
 MENU_MUSIC_VOL, PLAY_MUSIC_VOL, WIN_MUSIC_VOL = .3, .18, 1.0   # background music on menus / during levels / win screen
@@ -413,11 +419,17 @@ class Sound:
             elif self.kind == "win":
                 self.mci('play sfx_%s from 0' % n, None, 0, 0)
             else:
-                pr = subprocess.Popen(self.cmd + [self.path(n)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                if n in AMBIENT:
-                    self.amb_procs = [q for q in self.amb_procs if q.poll() is None] + [pr]
-                elif n == "heartbeat":
-                    self.heartbeat_proc = pr
+                threading.Thread(target=self._spawn, args=(n,), daemon=True).start()   # fork off the main thread: no hitch
+        except Exception:
+            pass
+
+    def _spawn(self, n):
+        try:
+            pr = subprocess.Popen(self.cmd + [self.path(n)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if n in AMBIENT:
+                self.amb_procs = [q for q in self.amb_procs if q.poll() is None] + [pr]
+            elif n == "heartbeat":
+                self.heartbeat_proc = pr
         except Exception:
             pass
 
@@ -636,6 +648,48 @@ def mix(a, b, f):
     return "#%02x%02x%02x" % tuple(int(((A >> sh) & 255) * (1 - f) + ((B >> sh) & 255) * f) for sh in (16, 8, 0))
 
 
+def _hires_timer(on=True):
+    """Windows rounds every Tk timer up to ~15.6 ms, which turns a 60 fps loop into ~40 fps with uneven frames.
+    Asking for 1 ms timer resolution fixes that (it is released again on exit)."""
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            (ctypes.windll.winmm.timeBeginPeriod if on else ctypes.windll.winmm.timeEndPeriod)(1)
+        except Exception:
+            pass
+
+
+@lru_cache(maxsize=None)
+def zoom_ratio(scale):                              # closest whole-number zoom / subsample pair for a scale factor
+    best_k, best_n, best_error = 1, 1, abs(scale - 1)
+    for n in range(1, 13):
+        k = max(1, round(scale * n))
+        error = abs(scale - k / n)
+        if error < best_error:
+            best_k, best_n, best_error = k, n, error
+    common = math.gcd(best_k, best_n)
+    return best_k // common, best_n // common
+
+
+@lru_cache(maxsize=None)
+def zoom_split(scale):
+    """scale ~= z * p / q with p <= q: zoom p, subsample q (image gets smaller), then zoom z.
+    For full-screen images a plain zoom-k-then-subsample-n builds a temporary image k times too big
+    (12x for a 1080p screen = ~220 MB and a one-second freeze); this keeps it at a few MB."""
+    best = None
+    for z in range(1, math.ceil(scale) + 2):
+        for q in range(1, 9):
+            for p in range(1, min(6, q) + 1):
+                v = z * p / q                              # never come out smaller than the screen (gap), a bit bigger is fine
+                cost = (v < scale * .997, round(abs(v - scale) / scale, 4), p * p)
+                if best is None or cost < best[0]:
+                    best = (cost, (z, p, q))
+    return best[1]
+
+
+BIG_IMAGE = 150000                                  # pixels: images larger than this use the cheap two-stage scaling
+
+
 class Cv(tk.Canvas):
     """Canvas that can tone every colour it is given (used while the painted background is drawn)."""
     tone_on = False
@@ -650,6 +704,8 @@ class Cv(tk.Canvas):
         self._zoom_cache = {}
 
     def configure_view(self, width, height):
+        if (width / W, height / H) != (self.scale_x, self.scale_y):
+            self._zoom_cache.clear()                  # old zoom levels are never used again: free the memory
         self.scale_x = width / W
         self.scale_y = height / H
         self.view_scale = math.sqrt(self.scale_x * self.scale_y)
@@ -698,27 +754,26 @@ class Cv(tk.Canvas):
                 kw["font"] = font
         return tk.Canvas.create_text(self, *a, **self._k(kw))
 
-    def create_image(self, x, y, **kw):
-        image = kw.get("image")
-        if image is not None:
-            def ratio(scale):
-                best_k, best_n, best_error = 1, 1, abs(scale - 1)
-                for n in range(1, 13):
-                    k = max(1, round(scale * n))
-                    error = abs(scale - k / n)
-                    if error < best_error:
-                        best_k, best_n, best_error = k, n, error
-                common = math.gcd(best_k, best_n)
-                return best_k // common, best_n // common
+    def scaled(self, image):                          # the PhotoImage zoomed to the current window size (cached)
+        key = (str(image), self.scale_x, self.scale_y)
+        s = self._zoom_cache.get(key)
+        if s is None:
+            if image.width() * image.height() > BIG_IMAGE:
+                (zx, px, qx), (zy, py, qy) = zoom_split(self.scale_x), zoom_split(self.scale_y)
+                s = image.zoom(px, py) if px > 1 or py > 1 else image
+                s = s.subsample(qx, qy) if qx > 1 or qy > 1 else s
+                s = s.zoom(zx, zy) if zx > 1 or zy > 1 else s
+            else:
+                kx, nx = zoom_ratio(self.scale_x)
+                ky, ny = zoom_ratio(self.scale_y)
+                s = image.zoom(kx, ky) if kx > 1 or ky > 1 else image
+                s = s.subsample(nx, ny) if nx > 1 or ny > 1 else s
+            self._zoom_cache[key] = s
+        return s
 
-            kx, nx = ratio(self.scale_x)
-            ky, ny = ratio(self.scale_y)
-            cache_key = (str(image), kx, nx, ky, ny)
-            if cache_key not in self._zoom_cache:
-                scaled = image.zoom(kx, ky) if kx > 1 or ky > 1 else image
-                scaled = scaled.subsample(nx, ny) if nx > 1 or ny > 1 else scaled
-                self._zoom_cache[cache_key] = scaled
-            kw["image"] = self._zoom_cache[cache_key]
+    def create_image(self, x, y, **kw):
+        if kw.get("image") is not None:
+            kw["image"] = self.scaled(kw["image"])
         x = x * self.scale_x + self.view_x
         y = y * self.scale_y + self.view_y
         return tk.Canvas.create_image(self, x, y, **kw)
@@ -1281,9 +1336,12 @@ class Art:
         self.vig = v.zoom(2, 2)
 
     def draw_film(self):
-        if not hasattr(self, "vig"):
+        lite = getattr(self, "lite", 0)
+        if not hasattr(self, "vig") or lite >= 2:
             return
         self.cv.create_image(0, 0, image=self.vig, anchor="nw")
+        if lite >= 1:                                                # struggling: no grain / scratches / dust
+            return
         self.cv.create_image(0, 0, image=self.grain[(self.tick // 3) % 3], anchor="nw")
         if random.random() < .1:                                     # film scratch
             x = random.randint(0, W)
@@ -1329,11 +1387,17 @@ class Game(Art):
         self.heartbeat_active = False
         self.slip_t, self.slip_cd, self.slip_dir = 0, 0, 1
         self.newbest = False
+        self.prev, self.jbuf, self.nocap = None, 0.0, 0   # last physics step's positions (for smooth drawing), jump buffer
+        self.clock = 0.0                                  # animation clock: 60 ticks per real second, whatever the frame rate
+        self.ft, self.slow, self.lite = 8.0, 0, 0         # average frame cost (ms), slow-frame counter, effects shed (0-2)
+        _hires_timer(True)
+        self.next_t = time.perf_counter()
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.toggle_fullscreen()
         self.loop()
 
     def quit(self):
+        _hires_timer(False)
         self.write_data()
         self.snd.stop_heartbeat()
         self.snd.close()
@@ -1371,6 +1435,12 @@ class Game(Art):
 
     # ---- input (keyboard, mouse/touch zones, gamepad)
     def kd(self, e):
+        if e.keysym.lower() == "q" and self.state == "title":
+            self.state = "confirm"                        # ask before quitting
+            return
+        if e.keysym.lower() == "y" and self.state == "confirm":
+            self.quit()
+            return
         k = e.keysym.lower()
         self.rel.pop(k, None)
         if k not in self.keys:
@@ -1380,9 +1450,19 @@ class Game(Art):
     def ku(self, e):
         k = e.keysym.lower()
         self.rel[k] = 1
-        self.root.after(30, lambda: self.rel.pop(k, None) and self.keys.discard(k))
+        self.root.after(KEY_RELEASE_DELAY, lambda: self.rel.pop(k, None) and self.keys.discard(k))
 
     def mouse_down(self, e):                              # touch-friendly: left quarter = left, next = right, right half = run+jump
+        bx, by = self.cv.logical_point(e.x, e.y)
+        if self.state == "title" and 680 <= bx <= 780 and 420 <= by <= 460:
+            self.state = "confirm"
+            return
+        if self.state == "confirm":                       # only the YES / NO buttons respond
+            if 250 <= by <= 300 and 250 <= bx <= 380:
+                self.quit()
+            elif 250 <= by <= 300 and 420 <= bx <= 550:
+                self.state = "title"
+            return
         if self.state == "play":
             lx, _ = self.cv.logical_point(e.x, e.y)
             self.vk = {"left"} if lx < W * .25 else {"right"} if lx < W * .5 else {"right", "space"}
@@ -1403,6 +1483,7 @@ class Game(Art):
     def tap(self, *ks): return any(k in self.pressed for k in ks)
 
     def toggle_fullscreen(self):
+        self.lite, self.slow = 0, 0                       # new screen size: give the effects another chance
         self.fullscreen = not self.fullscreen
         self.root.attributes("-fullscreen", self.fullscreen)
         self.root.update_idletasks()
@@ -1474,6 +1555,7 @@ class Game(Art):
         self.shield, self.dj_t, self.acc, self.simt = False, 0.0, 0.0, 0
         self.drops = []                                   # things falling from pigeons / paper planes
         self.toast, self.tt, self.cam, self.st, self.nocd = "", 0, 0, 0, 0
+        self.prev, self.jbuf, self.nocap = None, 0.0, 0
         self.state = "intro"
 
     def say(self, msg, t=2.2):
@@ -1631,7 +1713,8 @@ class Game(Art):
         now = time.perf_counter()
         real = min(now - self.last, 0.1)
         self.last = now
-        self.tick += 1
+        self.clock += real * 60                           # animations run at the same speed on any machine
+        self.tick = int(self.clock)
         self.cv.delete("all")
         self.poll_pad()
         if self.fade_dir > 0:
@@ -1644,7 +1727,7 @@ class Game(Art):
                 self.state = "pause"
             elif st == "pause":
                 pass
-            elif st == "help":
+            elif st in ("help", "confirm"):
                 self.state = "title"
             elif st in ("intro", "clear", "cutscene", "over", "win"):
                 self.snd.stop_ambient()
@@ -1659,12 +1742,15 @@ class Game(Art):
         self.pressed -= {"m", "n"}
         play_track = None if self.lives == 1 and self.snd.sfx_on else "music"
         mus = {"title": ("music", MENU_MUSIC_VOL), "intro": ("music", MENU_MUSIC_VOL), "customize": ("music", MENU_MUSIC_VOL),
+               "confirm": ("music", MENU_MUSIC_VOL),
                "play": (play_track, PLAY_MUSIC_VOL), "pause": ("music", PLAY_MUSIC_VOL),
                "win": ("win", WIN_MUSIC_VOL)}.get(st, (None, 0))
         if mus != self.mus:                               # quiet on menus, quieter in levels
             self.mus = mus
             self.snd.music(*mus)
         self.snd.tick()
+        if st != "loading":
+            self.warm(2 if st == "play" else 10)          # pre-build zoomed images in the background (ms budget per frame)
         if st == "loading":
             self.draw_loading()
             if self.snd.poll():
@@ -1689,6 +1775,14 @@ class Game(Art):
                 self.snd.play("start")
                 lv = self.sel
                 self.go(lambda: self.new_game(lv))
+        elif st == "confirm":
+            self.draw_title()
+            self.card(220, 150, 360, 180)
+            self.T(400, 190, "QUIT THE GAME?", 18, "#ffd23f", "n")
+            self.card(250, 250, 130, 50)
+            self.T(315, 275, "YES (Y)", 12, "#ff8a94", "center")
+            self.card(420, 250, 130, 50)
+            self.T(485, 275, "NO (ESC)", 12, "#7be06f", "center")
         elif st == "help":
             self.draw_title()
             self.panel([
@@ -1741,7 +1835,7 @@ class Game(Art):
                 if steps >= 5:
                     self.acc = 0.0
             self.pressed.discard("p")
-            self.draw_world()
+            self.draw_smooth()
         elif st == "pause":
             self.acc = 0.0
             self.draw_world()
@@ -1791,8 +1885,14 @@ class Game(Art):
         self.draw_fade()
         if not (st == "play" and steps == 0):             # keep a jump tap alive if no physics step ran this frame
             self.pressed.clear()
-        frame_ms = (time.perf_counter() - now) * 1000
-        self.root.after(max(1, round(1000 / 60 - frame_ms)), self.loop)
+        t = time.perf_counter()
+        self.ft += ((t - now) * 1000 - self.ft) * .05
+        if ADAPTIVE_FX:
+            self.adapt()
+        self.next_t += DT                                 # aim for fixed 60 Hz ticks: no drift, no rounding error per frame
+        if self.next_t < t - .05:
+            self.next_t = t                               # fell far behind: don't try to catch up
+        self.root.after(max(1, int((self.next_t - t) * 1000)), self.loop)
 
     def update_heartbeat(self, now):
         active = self.state == "play" and self.lives == 1 and self.snd.sfx_on
@@ -1809,6 +1909,58 @@ class Game(Art):
         if now >= self.heartbeat_at:
             self.snd.play("heartbeat")
             self.heartbeat_at = now + 20.0
+
+    # ---- smooth drawing: physics runs in fixed 1/60 s steps, drawing blends between the last two of them
+    def snapshot(self):
+        p = self.p
+        self.prev = (p.x, p.y, self.cam, [(e.x, e.y) for e in self.en], [(m.x, m.y) for m in self.dyn])
+
+    def draw_smooth(self):
+        pv = self.prev
+        if pv is None or len(pv[3]) != len(self.en) or len(pv[4]) != len(self.dyn):
+            return self.draw_world()
+        a, p = max(0.0, min(1.0, self.acc / DT)), self.p
+        lerp = lambda old, new: old + (new - old) * a if abs(new - old) < SNAP_DIST else new
+        real = (p.x, p.y, self.cam, [(e.x, e.y) for e in self.en], [(m.x, m.y) for m in self.dyn])
+        try:
+            p.x, p.y, self.cam = lerp(pv[0], p.x), lerp(pv[1], p.y), lerp(pv[2], self.cam)
+            for e, (x, y) in zip(self.en, pv[3]):
+                e.x, e.y = lerp(x, e.x), lerp(y, e.y)
+            for m, (x, y) in zip(self.dyn, pv[4]):
+                m.x, m.y = lerp(x, m.x), lerp(y, m.y)
+            self.draw_world()
+        finally:                                          # the simulation always continues from the true positions
+            p.x, p.y, self.cam = real[0], real[1], real[2]
+            for e, (x, y) in zip(self.en, real[3]):
+                e.x, e.y = x, y
+            for m, (x, y) in zip(self.dyn, real[4]):
+                m.x, m.y = x, y
+
+    def adapt(self):                                      # can't hold 60 fps? shed the film grain first, then the vignette
+        if self.state != "play":
+            return
+        self.slow = self.slow + 1 if self.ft > 15.5 else max(0, self.slow - 2)
+        if self.slow > 120 and self.lite < 2:
+            self.lite, self.slow = self.lite + 1, 0
+
+    def warm(self, ms):                                   # build zoomed images a little at a time so nothing hitches mid-level
+        key = (self.cv.scale_x, self.cv.scale_y, self.level, self.look)
+        w = getattr(self, "_warm", None)
+        if w is None or w[0] != key:
+            cv, lv = self.cv, self.level
+            jobs = [lambda n=n: cv.scaled(self.tile(n)) for n in ("sky%d" % lv, (None, "campus", "hall")[lv]) if n]
+            jobs += [lambda im=im: cv.scaled(im) for im in [self.vig] + self.grain]
+            extra = getattr(self, "skin_jobs", None)
+            if extra:
+                jobs += extra()
+            w = self._warm = [key, jobs, 0]
+        end = time.perf_counter() + ms / 1000
+        while w[2] < len(w[1]) and time.perf_counter() < end:
+            job, w[2] = w[1][w[2]], w[2] + 1
+            try:
+                job()
+            except Exception:
+                pass
 
     # ---- moving / falling platforms
     def step_dyn(self):
@@ -1845,6 +1997,7 @@ class Game(Art):
     # ---- gameplay update (always one fixed 1/60 s step)
     def update(self):
         p, L = self.p, self.L
+        self.snapshot()
         self.simt += 1
         self.tl -= DT
         self.boost = max(0, self.boost - DT)
@@ -1859,15 +2012,23 @@ class Game(Art):
                 else ax * SPEED * (BOOST if self.boost > 0 else 1))
         if ax:
             p.face = ax
-        if self.tap("space", "up", "w"):
-            if p.ground or p.coy > 0:
+        want = self.tap("space", "up", "w")
+        can = p.ground or p.coy > 0
+        self.jbuf, self.nocap = max(0.0, self.jbuf - DT), max(0, self.nocap - 1)
+        if want and not can and not (self.dj_t > 0 and not p.jumped):
+            self.jbuf = JUMP_BUFFER                       # pressed a hair too early: remember it until we land
+        if want or self.jbuf > 0:
+            if can:
                 p.vy, p.coy = JUMP_V, 0
+                if not want:                              # buffered jump: the key may already be up, so keep a full hop
+                    self.nocap = 6
+                self.jbuf = 0.0
                 self.snd.play("jump")
-            elif self.dj_t > 0 and not p.jumped:          # spring shoes: one extra jump in the air
+            elif want and self.dj_t > 0 and not p.jumped: # spring shoes: one extra jump in the air
                 p.vy, p.jumped = AIR_JUMP_V, True
                 self.puff(p.x + 13, p.y + p.h, "#bfe6ff", 6)
                 self.snd.play("jump")
-        if not self.held("space", "up", "w") and p.vy < SHORT_HOP:
+        if not self.held("space", "up", "w") and p.vy < SHORT_HOP and self.nocap <= 0:
             p.vy = SHORT_HOP                              # short hop when jump released early
         p.vy = min(p.vy + GRAV, MAX_FALL)
         if p.on and p.on.st in ("idle", "shake"):         # ride the platform we were standing on
@@ -2260,11 +2421,10 @@ class Game(Art):
                 for k in range(int(a - sx) // 70 * 70, int(b - sx), 70):
                     self.cv.create_line(sx + k, GY + 8, sx + k, H, width=2, fill=pal[3])
                 self.cv.create_line(a, GY + 44, b, GY + 44, width=2, fill=pal[3])
-            pts, xx = [], a                                            # inked, wobbly top edge
-            while xx < b + 28:
-                dx, dy = self.wob(int((xx - sx) / 28) + int(x), 1.3)
-                pts += [xx, GY + dy]
-                xx += 28
+            pts = []                                                   # inked, wobbly top edge (vertices pinned to the world)
+            for k in range(int(a - sx) // 28, int((b - sx) / 28) + 2):
+                dx, dy = self.wob(k + int(x), 1.3)
+                pts += [sx + k * 28, GY + dy]
             self.cv.create_line(pts, width=5, fill=INK, smooth=True, capstyle="round")
             if self.level == 1:                                        # grass tufts
                 for k in range(int(a - sx) // 42 * 42, int(b - sx), 42):
@@ -2465,7 +2625,11 @@ class Game(Art):
         self.T(cx, 302, ("< %s >" % name) if top else name, 12, "#ffd23f", "n")
         self.T(cx, 332, "OUTFIT: %s  (C)" % LOOK_BY[self.look]["short"], 12, "#ffd23f", "n")
         self.T(cx, 380, "H GUIDE   A/D MOVE   SPACE JUMP   P PAUSE   F11 FULL", 10, "#f3e6c8", "n")
+        self.rectp(680, 420, 100, 40, "#2b1a14", 5, 71, 1.2)          # exit button (no inner lines)
+        self.T(730, 440, "EXIT (Q)", 10, "#ff8a94", "center")
 
 
 if __name__ == "__main__":
+    import sprite_skin
+    sprite_skin.install(Game)
     Game().root.mainloop()
